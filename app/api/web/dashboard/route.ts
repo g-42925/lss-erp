@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
     // Untuk service: harga dasar setelah dikurangi missing qty
     // Untuk produk: order.total
     const baseRevenuePipeline = (dateMatch: object) => Invoice.aggregate([
-      { $match: { companyId: cid, ...dateMatch, status: 'active' } },
+      { $match: { companyId: cid, ...dateMatch, status: 'active', void: { $ne: true } } },
       {
         $lookup: {
           from: 'orders',
@@ -172,7 +172,8 @@ export async function GET(req: NextRequest) {
         $match: {
           companyId: cid,
           paid: false,
-          status: 'active'
+          status: 'active',
+          void: { $ne: true }
         }
       },
       {
@@ -387,7 +388,8 @@ export async function GET(req: NextRequest) {
         $match: {
           companyId: cid,
           date: { $gte: startOfToday, $lte: endOfToday },
-          status: 'active'
+          status: 'active',
+          void: { $ne: true }
         }
       },
       {
@@ -453,6 +455,7 @@ export async function GET(req: NextRequest) {
             companyId: cid,
             invoiceType: 'service',
             status: 'active',
+            void: { $ne: true },
             date: { $gte: sixMonthsAgo }
           }
         },
@@ -632,7 +635,8 @@ export async function GET(req: NextRequest) {
     // ── 15. Total Invoice Count (all-time) ──
     const totalInvoiceCount = await Invoice.countDocuments({
       companyId: cid,
-      status: 'active'
+      status: 'active',
+      void: { $ne: true }
     })
 
     // ── 16. Total Revenue (all-time) - base price only: tanpa PPN, tanpa potongan PPh ──
