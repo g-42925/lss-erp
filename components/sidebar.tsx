@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import useAuth from "@/store/auth";
+import { clearOfflineData } from "@/lib/offline/db";
 import { useRouter, usePathname } from "next/navigation";
 import { usePermission } from "@/hooks/usePermission";
 import { useState, useEffect, useRef } from "react";
@@ -80,7 +81,17 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     return <>{children}</>
   }
 
-  function _logout() {
+  async function _logout() {
+    try {
+      await fetch('/api/web/logout', { method: 'POST' })
+    } catch (e) {
+      console.error('Gagal menghapus sesi server:', e)
+    }
+    try {
+      await clearOfflineData()
+    } catch (e) {
+      console.error('Gagal menghapus data offline:', e)
+    }
     logout()
     router.push('/login')
   }

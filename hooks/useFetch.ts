@@ -36,7 +36,7 @@ export default function useFetch<R, B>(config: Conf<B>) {
 
 			if (config.method === "GET" || config.method === "DELETE") {
 				request = await fetch(config.url, {
-					next: { revalidate: 0 },
+					cache: "no-store",
 					method: config.method,
 					headers,
 				})

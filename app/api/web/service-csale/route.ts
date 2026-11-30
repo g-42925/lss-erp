@@ -165,6 +165,38 @@ async function createInvoice({
   });
 }
 
+async function syncLatestInvoiceCustomer(
+  order: { _id: unknown; salesOrderNumber?: string },
+  customer: { bussinessName: string; address: string }
+) {
+  const matchConditions: Array<Record<string, unknown>> = [
+    { salesOrderId: order._id }
+  ];
+  if (order.salesOrderNumber) {
+    matchConditions.push({ salesOrderNumber: order.salesOrderNumber });
+  }
+
+  const latestInvoice = await Invoice.findOne({
+    $or: matchConditions,
+    invoiceType: "service"
+  })
+    .sort({ date: -1, _id: -1 })
+    .select("_id")
+    .lean() as { _id: unknown } | null;
+
+  if (!latestInvoice) return;
+
+  await Invoice.updateOne(
+    { _id: latestInvoice._id },
+    {
+      $set: {
+        "snapshot.order.customCustomer.name": customer.bussinessName,
+        "snapshot.order.customCustomer.address": customer.address
+      }
+    }
+  );
+}
+
 function jsonError(
   message: string,
   status = 500
@@ -224,6 +256,8 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
 
     const id = formData.get("id") as string;
+    const customerId =
+      (formData.get("customerId") as string) || "";
     const customerName =
       formData.get("customerName") as string;
     const address =
@@ -289,10 +323,15 @@ export async function POST(request: NextRequest) {
       throw new Error("Company not found");
     }
 
-    const customer = await Customer.findOne({
-      bussinessName: customerName,
-      customerOf: company._id
-    });
+    const customer = customerId
+      ? await Customer.findOne({
+          _id: customerId,
+          customerOf: company._id
+        })
+      : await Customer.findOne({
+          bussinessName: customerName,
+          customerOf: company._id
+        });
 
     const taxNumber =
       taxNumberForm ||
@@ -366,6 +405,10 @@ export async function POST(request: NextRequest) {
 
       handledBy
     };
+
+    if (customer?._id || customerId) {
+      (serviceOrderData as Record<string, unknown>).customerId = customer?._id || customerId;
+    }
 
     if (vendorId) {
       (serviceOrderData as Record<string, any>).vendorId = vendorId;
@@ -526,6 +569,88 @@ export async function GET(
         companyId: company._id
       });
 
+    const linkedCustomerIds = [
+      ...new Set(
+        orders
+          .map((o) => (o.customerId ? String(o.customerId) : ""))
+          .filter(Boolean)
+      )
+    ];
+
+    if (linkedCustomerIds.length > 0) {
+      const linkedCustomers = await Customer.find({
+        _id: { $in: linkedCustomerIds }
+      });
+
+      const customerMap = new Map(
+        linkedCustomers.map((c) => [String(c._id), c])
+      );
+
+      const bulkOps: Array<{
+        updateOne: {
+          filter: { _id: unknown };
+          update: {
+            $set: {
+              "customCustomer.name": string;
+              "customCustomer.address": string;
+            };
+          };
+        };
+      }> = [];
+
+      const syncedItems: Array<{
+        order: { _id: unknown; salesOrderNumber?: string };
+        customer: { bussinessName: string; address: string };
+      }> = [];
+
+      for (const order of orders) {
+        if (!order.customerId) continue;
+        const customer = customerMap.get(String(order.customerId));
+        if (!customer) continue;
+
+        const currentName = order.customCustomer?.name ?? "";
+        const currentAddress = order.customCustomer?.address ?? "";
+
+        if (
+          currentName !== customer.bussinessName ||
+          currentAddress !== customer.address
+        ) {
+          if (!order.customCustomer) {
+            order.customCustomer = {
+              name: customer.bussinessName,
+              address: customer.address
+            };
+          } else {
+            order.customCustomer.name = customer.bussinessName;
+            order.customCustomer.address = customer.address;
+          }
+
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: order._id },
+              update: {
+                $set: {
+                  "customCustomer.name": customer.bussinessName,
+                  "customCustomer.address": customer.address
+                }
+              }
+            }
+          });
+
+          syncedItems.push({ order, customer });
+        }
+      }
+
+      if (bulkOps.length > 0) {
+        await ServiceOrder.bulkWrite(bulkOps);
+        await Promise.all(
+          syncedItems.map(({ order, customer }) =>
+            syncLatestInvoiceCustomer(order, customer)
+          )
+        );
+      }
+    }
+
     return jsonSuccess(
       "success",
       orders
@@ -552,14 +677,135 @@ export async function PATCH(
       _id,
       taxes,
       action,
-      vendorPrice
+      vendorPrice,
+      masterAccountId
     } = body;
+
+    if (action === "syncAllCustomers") {
+      if (!masterAccountId) {
+        return jsonError(
+          "Invalid request: masterAccountId required",
+          400
+        );
+      }
+
+      const company = await Companie.findOne({ masterAccountId });
+      if (!company) {
+        return jsonError("Company not found", 404);
+      }
+
+      const orders = await ServiceOrder.find({
+        companyId: company._id,
+        customerId: { $exists: true, $ne: null }
+      });
+
+      const customerIds = [
+        ...new Set(
+          orders
+            .map((o) => String(o.customerId))
+            .filter(Boolean)
+        )
+      ];
+
+      const customers = await Customer.find({
+        _id: { $in: customerIds }
+      });
+
+      const customerMap = new Map(
+        customers.map((c) => [String(c._id), c])
+      );
+
+      const updatedOrders: Array<{
+        _id: string;
+        customCustomer: { name: string; address: string; taxNumber?: string };
+      }> = [];
+
+      for (const order of orders) {
+        const customer = customerMap.get(String(order.customerId));
+        if (!customer) continue;
+
+        const currentName = order.customCustomer?.name ?? "";
+        const currentAddress = order.customCustomer?.address ?? "";
+
+        if (
+          currentName !== customer.bussinessName ||
+          currentAddress !== customer.address
+        ) {
+          await ServiceOrder.findByIdAndUpdate(order._id, {
+            $set: {
+              "customCustomer.name": customer.bussinessName,
+              "customCustomer.address": customer.address
+            }
+          });
+
+          await syncLatestInvoiceCustomer(order, customer);
+
+          const existingCustom = order.customCustomer?.toObject
+            ? order.customCustomer.toObject()
+            : order.customCustomer || {};
+
+          updatedOrders.push({
+            _id: String(order._id),
+            customCustomer: {
+              ...existingCustom,
+              name: customer.bussinessName,
+              address: customer.address
+            }
+          });
+        }
+      }
+
+      return jsonSuccess(
+        `Synced ${updatedOrders.length} service orders`,
+        {
+          syncedCount: updatedOrders.length,
+          updatedOrders
+        }
+      );
+    }
 
     if (!_id) {
       return jsonError(
         "Invalid request: _id required",
         400
       );
+    }
+
+    if (action === "syncCustomer") {
+      const order = await ServiceOrder.findById(_id);
+      if (!order) {
+        return jsonError("Service order not found", 404);
+      }
+      if (!order.customerId) {
+        return jsonError("Service order belum memiliki customerId", 400);
+      }
+
+      const customer = await Customer.findById(order.customerId);
+      if (!customer) {
+        return jsonError("Customer not found", 404);
+      }
+
+      await ServiceOrder.findByIdAndUpdate(_id, {
+        $set: {
+          "customCustomer.name": customer.bussinessName,
+          "customCustomer.address": customer.address
+        }
+      });
+
+      await syncLatestInvoiceCustomer(order, customer);
+
+      const existingCustom = order.customCustomer?.toObject
+        ? order.customCustomer.toObject()
+        : order.customCustomer || {};
+
+      return jsonSuccess("Customer synced successfully", {
+        _id: String(order._id),
+        customCustomer: {
+          ...existingCustom,
+          name: customer.bussinessName,
+          address: customer.address
+        }
+      });
     }
 
     if (action === "close") {
@@ -719,6 +965,9 @@ export async function PUT(
       const vendorId =
         formData.get("vendorId") as string;
 
+      const customerId =
+        formData.get("customerId") as string | null;
+
       customer.taxNumber =
         taxNumber;
 
@@ -744,7 +993,14 @@ export async function PUT(
       };
 
       if (vendorId) {
-        (updateData as Record<string, any>).vendorId = vendorId;
+        (updateData as Record<string, unknown>).vendorId = vendorId;
+      }
+
+      const updateQuery: Record<string, unknown> = { $set: updateData };
+      if (customerId) {
+        (updateData as Record<string, unknown>).customerId = customerId;
+      } else if (formData.has("customerId")) {
+        updateQuery.$unset = { customerId: 1 };
       }
 
       const contract =
@@ -791,7 +1047,7 @@ export async function PUT(
 
       await ServiceOrder.findByIdAndUpdate(
         _id,
-        updateData
+        updateQuery
       );
 
       return jsonSuccess(

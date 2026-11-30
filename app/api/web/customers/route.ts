@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import Companie from "@/models/Companie"
 import Customer from "@/models/Customer"
+import ServiceOrder from "@/models/ServiceOrder"
 
 export async function POST(request: NextRequest) {
   const body = await request.json()
@@ -71,6 +72,21 @@ export async function PUT(request: NextRequest) {
         village: rest.village,
       }
     )
+
+    const serviceOrderSyncSet: Record<string, string> = {}
+    if (typeof rest.bussinessName === "string") {
+      serviceOrderSyncSet["customCustomer.name"] = rest.bussinessName
+    }
+    if (typeof rest.address === "string") {
+      serviceOrderSyncSet["customCustomer.address"] = rest.address
+    }
+
+    if (Object.keys(serviceOrderSyncSet).length > 0) {
+      await ServiceOrder.updateMany(
+        { customerId: _id },
+        { $set: serviceOrderSyncSet }
+      )
+    }
 
     return NextResponse.json(
       {

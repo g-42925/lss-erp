@@ -25,6 +25,13 @@ import Cashflow from '@/models/Cashflow'
 import ProcurementReceivingLog from '@/models/ProcurementReceivingLog'
 import PredefinedUnit from '@/models/PredefinedUnit'
 
+// Daftar PR harus selalu dibaca live dari database: tanpa cache route handler
+// dan tanpa cache HTTP, supaya setiap mutasi (create/edit/approve/void/link/tax)
+// bisa langsung dibaca ulang oleh klien tanpa reload halaman.
+export const dynamic = "force-dynamic"
+
+const noStoreHeaders = { "Cache-Control": "no-store, max-age=0" }
+
 // Helper: ambil data bank untuk Log (reference: "BANK-NOMORREKENING", bankAccountId sebagai ObjectId)
 async function getBankInfo(paymentMethod: string | undefined | null, bankAccountId: string | undefined | null)
   : Promise<{ reference: string | undefined, bankAccountId: any }> {
@@ -2454,7 +2461,8 @@ export async function GET(request: NextRequest) {
         message: "",
         result: prs,
         error: false
-      }
+      },
+      { headers: noStoreHeaders }
     )
   }
   catch (e: any) {
@@ -2464,7 +2472,8 @@ export async function GET(request: NextRequest) {
         message: e.message,
         result: null,
         error: true
-      }
+      },
+      { headers: noStoreHeaders }
     )
   }
 }

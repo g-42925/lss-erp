@@ -4,10 +4,35 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import Companie from "@/models/Companie";
 import Purchase from "@/models/Purchase";
+import User from "@/models/User";
+import { getSession } from "@/lib/auth/session";
+
+function unauthorized(message: string) {
+  return NextResponse.json({
+    success: false,
+    code: "UNAUTHORIZED",
+    message,
+    results: [],
+  }, { status: 401 });
+}
 
 export async function POST(request: NextRequest) {
   try {
     await connectToDatabase();
+
+    const session = getSession(request);
+    if (!session) {
+      return unauthorized("Sesi login tidak valid atau sudah berakhir. Silakan login ulang lalu sinkronkan kembali.");
+    }
+
+    const user = await User.findById(session.uid).lean() as any;
+    if (!user) {
+      return unauthorized("Akun pada sesi ini tidak ditemukan. Silakan login ulang.");
+    }
+    if (String(user.masterAccountId) !== session.masterAccountId) {
+      return unauthorized("Sesi tidak cocok dengan akun. Silakan login ulang.");
+    }
+
     const body = await request.json();
 
     const rawPurchases = Array.isArray(body.purchases)
@@ -26,7 +51,16 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
 
-    const defaultMasterAccountId = body.masterAccountId;
+    const company = await Companie.findById(session.companyId).lean() as any;
+    if (!company || String(company.masterAccountId) !== session.masterAccountId) {
+      return NextResponse.json({
+        success: false,
+        code: "FORBIDDEN",
+        message: "Perusahaan pada sesi ini tidak ditemukan atau tidak cocok dengan akun.",
+        results: [],
+      }, { status: 403 });
+    }
+
     const syncedResults: any[] = [];
 
     for (let i = 0; i < rawPurchases.length; i++) {
@@ -34,14 +68,9 @@ export async function POST(request: NextRequest) {
       const tmpPoNumber = item.tmpPurchaseOrderNumber;
 
       try {
-        const masterAccountId = item.id || defaultMasterAccountId;
-        if (!masterAccountId) {
-          throw new Error("Master account ID tidak ditemukan");
-        }
-
-        const company = await Companie.findOne({ masterAccountId });
-        if (!company) {
-          throw new Error(`Perusahaan tidak ditemukan untuk account ID: ${masterAccountId}`);
+        const claimedMasterAccountId = item?.id || body?.masterAccountId;
+        if (claimedMasterAccountId && String(claimedMasterAccountId) !== session.masterAccountId) {
+          throw new Error("Draft ini milik perusahaan lain dan tidak boleh disinkronkan dari sesi ini");
         }
 
         // Cek idempotensi: jika tmpPurchaseOrderNumber sudah pernah disinkronkan sebelumnya
@@ -83,7 +112,7 @@ export async function POST(request: NextRequest) {
 
         const createPayload: any = {
           companyId: company._id,
-          createdBy: item.createdBy,
+          createdBy: session.uid,
           purchaseOrderNumber,
           tmpPurchaseOrderNumber: tmpPoNumber || undefined,
           purchaseType,

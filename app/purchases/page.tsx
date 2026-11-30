@@ -11,7 +11,13 @@ import { Controller, useForm } from "react-hook-form"
 import { NumericFormat } from "react-number-format"
 import { useRef, useState, useEffect } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { db } from "@/lib/offline/db"
+import {
+  listOfflinePurchases as dbListOfflinePurchases,
+  putOfflinePurchase as dbPutOfflinePurchase,
+  deleteOfflinePurchaseRecord as dbDeleteOfflinePurchaseRecord,
+  listOfflineRows as dbListOfflineRows,
+  bulkPutOfflineRows as dbBulkPutOfflineRows,
+} from "@/lib/offline/db"
 
 
 import {
@@ -98,7 +104,7 @@ function Purchases() {
 
   async function loadOfflinePurchases() {
     try {
-      const data = await db.purchases.toArray()
+      const data = await dbListOfflinePurchases()
       setOfflinePurchases(data || [])
     }
     catch (e: any) {
@@ -109,11 +115,28 @@ function Purchases() {
   async function deleteOfflinePurchase(tmpPoNumber: string) {
     if (confirm(`Hapus draft pembelian offline ${tmpPoNumber}?`)) {
       try {
-        await db.purchases.delete(tmpPoNumber)
+        await dbDeleteOfflinePurchaseRecord(tmpPoNumber)
         await loadOfflinePurchases()
       } catch (e: any) {
         console.error("Gagal menghapus draft offline:", e)
       }
+    }
+  }
+
+  // ─── Cache master data (inv items & assets) untuk dipakai saat offline ─────
+  async function loadOfflineMasterData() {
+    try {
+      const [cachedItems, cachedAssets] = await Promise.all([
+        dbListOfflineRows("invItems"),
+        dbListOfflineRows("assets"),
+      ])
+
+      // Jangan timpa data yang sedang tampil kalau cache untuk tabel itu kosong.
+      if (cachedItems.length > 0) setItems(cachedItems)
+      if (cachedAssets.length > 0) setAssets(cachedAssets)
+    }
+    catch (e: any) {
+      console.error("Gagal membaca cache master data offline:", e)
     }
   }
 
@@ -146,7 +169,7 @@ function Purchases() {
       }
 
       // Hapus data dari IndexedDB lokal
-      await db.purchases.delete(item.tmpPurchaseOrderNumber)
+      await dbDeleteOfflinePurchaseRecord(item.tmpPurchaseOrderNumber)
 
       // Jika data berhasil dibuat di server dan tipe cocok dengan filter saat ini, tambahkan ke list
       const createdData = data.results?.[0]?.data
@@ -198,7 +221,7 @@ function Purchases() {
       // Hapus semua item yang berhasil disinkronkan dari IndexedDB
       for (const item of successfulItems) {
         if (item.tmpPurchaseOrderNumber) {
-          await db.purchases.delete(item.tmpPurchaseOrderNumber)
+          await dbDeleteOfflinePurchaseRecord(item.tmpPurchaseOrderNumber)
         }
       }
 
@@ -427,7 +450,7 @@ function Purchases() {
     }
 
     try {
-      await db.purchases.put(updatedPurchase)
+      await dbPutOfflinePurchase(updatedPurchase)
       await loadOfflinePurchases()
       editOfflineModalRef.current?.close()
       alert(`Data pembelian offline ${editingOfflinePurchase.tmpPurchaseOrderNumber} berhasil diperbarui!`)
@@ -477,11 +500,13 @@ function Purchases() {
   const getItemsFn = useFetch<any[], any>({
     url: "",
     method: "GET",
+    onError: () => { void loadOfflineMasterData() },
   })
 
   const getAssetsFn = useFetch<any[], any>({
     url: "",
     method: "GET",
+    onError: () => { void loadOfflineMasterData() },
   })
 
   const getVendorsFn = useFetch<any[], any>({
@@ -1203,8 +1228,7 @@ function Purchases() {
       })
 
       if (isOnline) {
-        addFn.fn("", body, (result) => {
-          setPr((current) => [...current, result])
+        addFn.fn("", body, () => {
           newPrForm.reset()
           setAddItems([])
           setAddItemDraft({ productId: "", itemType: "inventory", quantity: 1, finalPrice: "", note: "" })
@@ -1212,12 +1236,12 @@ function Purchases() {
           setAddTotalMode("auto")
           setAddLastPriceInfo(null)
           modalRef?.current?.close()
-          window.location.href = '/purchases'
+          refreshPurchases()
         })
       }
       else {
         try {
-          await db.purchases.put({
+          await dbPutOfflinePurchase({
             tmpPurchaseOrderNumber: generateTmpPurchaseOrderNumber(),
             ...JSON.parse(body)
           })
@@ -1238,7 +1262,7 @@ function Purchases() {
           alert("Gagal menyimpan pembelian offline: " + (e?.message || e))
         }
         finally {
-          const data = await db.purchases.toArray()
+          const data = await dbListOfflinePurchases()
           console.log(data)
         }
       }
@@ -1246,9 +1270,9 @@ function Purchases() {
       return
     }
 
-    async function getOfflineItem(table: string) {
+    async function getOfflineItem(table: "invItems" | "assets") {
       try {
-        return await db.table(table).toArray()
+        return await dbListOfflineRows(table)
       }
       catch (e: any) {
         alert(e.message)
@@ -1352,7 +1376,9 @@ function Purchases() {
       })
 
       await editFn.fn("", payload, () => {
-        window.location.reload()
+        editRef.current?.close()
+        setEditItems([])
+        refreshPurchases()
       })
       return
     }
@@ -1449,8 +1475,15 @@ function Purchases() {
       link: data.link
     })
 
-    await editLinkFn.fn("", payload, () => {
-      window.location.href = "/purchases"
+    await editLinkFn.fn("", payload, (result: any) => {
+      const link = result?.link ?? data.link
+      setPr((current) =>
+        current.map((purchase) =>
+          purchase._id === data._id ? { ...purchase, link } : purchase
+        )
+      )
+      linkEditRef.current?.close()
+      refreshPurchases()
     })
   }
 
@@ -1515,6 +1548,7 @@ function Purchases() {
       taxRef.current?.close()
       setSelectedPrForTax(null)
       taxForm.reset({ taxIds: [] })
+      refreshPurchases()
     })
   }
 
@@ -1590,7 +1624,8 @@ function Purchases() {
     })
 
     await editFn.fn("", payload, () => {
-      window.location.reload()
+      orderRef.current?.close()
+      refreshPurchases()
     })
   }
 
@@ -1796,7 +1831,12 @@ function Purchases() {
     })
 
     await editFn.fn("", payload, () => {
-      window.location.reload()
+      setPr((current) =>
+        current.map((item) =>
+          item._id === id ? { ...item, status: "_approved" } : item
+        )
+      )
+      refreshPurchases()
     })
   }
 
@@ -1816,7 +1856,12 @@ function Purchases() {
     })
 
     await editFn.fn("", payload, () => {
-      window.location.reload()
+      setPr((current) =>
+        current.map((item) =>
+          item._id === id ? { ...item, status: "_rejected" } : item
+        )
+      )
+      refreshPurchases()
     })
   }
 
@@ -1868,6 +1913,19 @@ function Purchases() {
     loadOfflinePurchases()
   }, [hasHydrated, isOnline])
 
+  // Ambil ulang daftar PR dari server lalu ganti state di layar, tanpa reload halaman.
+  function refreshPurchases() {
+    if (!hasHydrated) return
+
+    const url =
+      `/api/web/purchases` +
+      `?id=${masterAccountId}` +
+      `&f=requested` +
+      `&type=${filterType}`
+
+    getFn.fn(url, JSON.stringify({}), setPr)
+  }
+
   useEffect(() => {
     if (!hasHydrated) return
 
@@ -1905,47 +1963,33 @@ function Purchases() {
     }
 
     if (filterType === "procurement") {
-      getItemsFn.fn(`/api/web/inv-items?id=${masterAccountId}`, body, async (r) => {
-        setItems(r)
+      if (!isOnline) {
+        // Offline: pakai cache master data yang tersimpan di IndexedDB.
+        void loadOfflineMasterData()
+      }
+      else {
+        getItemsFn.fn(`/api/web/inv-items?id=${masterAccountId}`, body, async (r) => {
+          setItems(r)
 
-        try {
-          await db.invItems.bulkPut(r)
-          console.log('berhasil simpan inventory offline')
-        }
-        catch (e: any) {
-          console.log(e)
-        }
-        finally {
-          const data = await db.invItems.toArray()
-          console.log(data)
-        }
-      })
-
-
-      getAssetsFn.fn(
-        `/api/web/assets?id=${masterAccountId}`,
-        body,
-        setAssets
-      )
-
-      getAssetsFn.fn(
-        `/api/web/assets?id=${masterAccountId}`,
-        body,
-        async (r) => {
-          setAssets(r)
           try {
-            await db.assets.bulkPut(r)
-            console.log('berhasil simpan asset offline')
+            await dbBulkPutOfflineRows("invItems", r)
           }
           catch (e: any) {
-            console.log("gagal simpan asset offline")
+            console.error("Gagal menyimpan cache inventory offline:", e)
           }
-          finally {
-            const data = await db.assets.toArray()
-            console.log(data)
+        })
+
+        getAssetsFn.fn(`/api/web/assets?id=${masterAccountId}`, body, async (r) => {
+          setAssets(r)
+
+          try {
+            await dbBulkPutOfflineRows("assets", r)
           }
-        }
-      )
+          catch (e: any) {
+            console.error("Gagal menyimpan cache asset offline:", e)
+          }
+        })
+      }
     }
 
     if (filterType === "service") {
@@ -1971,6 +2015,7 @@ function Purchases() {
     masterAccountId,
     hasHydrated,
     filterType,
+    isOnline,
   ])
 
 

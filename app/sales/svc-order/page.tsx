@@ -72,6 +72,8 @@ function XOrderContent() {
   const [vendorPriceValue, setVendorPriceValue] = useState<string>('')
   const [vendorPriceLoading, setVendorPriceLoading] = useState(false)
   const [vendorPriceError, setVendorPriceError] = useState(false)
+  const [syncLoading, setSyncLoading] = useState(false)
+  const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null)
 
   const [qProduct, setQProduct] = useState<string>('')
 
@@ -88,6 +90,7 @@ function XOrderContent() {
   const editOrderForm = useForm()
   const directOrderForm = useForm<any>({
     defaultValues: {
+      customerId: "",
       customerName: "",
       address: "",
       taxNumber: "",
@@ -111,6 +114,7 @@ function XOrderContent() {
 
   const watchHandledBy = directOrderForm.watch("handledBy")
   const watchEditHandledBy = editOrderForm.watch("handledBy")
+  const watchEditCustomerId = editOrderForm.watch("customerId")
 
   const watchContractType = directOrderForm.watch("contractType")
   const watchFrequency = directOrderForm.watch("frequency")
@@ -479,11 +483,110 @@ function XOrderContent() {
     }
   }
 
+  function getOrderCustomerId(order: any): string {
+    if (!order?.customerId) return ""
+    return typeof order.customerId === "object"
+      ? (order.customerId?._id || "")
+      : String(order.customerId)
+  }
+
+  function onEditCustomerSelect(customerId: string) {
+    editOrderForm.setValue("customerId", customerId)
+    const customer = customers.find((c: any) => c._id === customerId)
+    if (customer) {
+      editOrderForm.setValue("customerName", customer.bussinessName)
+      editOrderForm.setValue("address", customer.address)
+      if (!editOrderForm.getValues("taxNumber") && customer.taxNumber) {
+        editOrderForm.setValue("taxNumber", customer.taxNumber)
+      }
+    }
+  }
+
+  function syncEditFormFromCustomer() {
+    const customerId = editOrderForm.getValues("customerId")
+    const customer = customers.find((c: any) => c._id === customerId)
+    if (!customer) {
+      alert("Pilih customer terlebih dahulu")
+      return
+    }
+    editOrderForm.setValue("customerName", customer.bussinessName)
+    editOrderForm.setValue("address", customer.address)
+  }
+
+  async function syncSingleOrderCustomer(order: any) {
+    const customerId = getOrderCustomerId(order)
+    if (!customerId) {
+      alert("Service order ini belum memiliki customerId. Silakan pilih customer di Edit Order terlebih dahulu.")
+      return
+    }
+    setSyncingOrderId(order._id)
+    try {
+      const res = await fetch('/api/web/service-csale', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ _id: order._id, action: 'syncCustomer' }),
+      })
+      const json = await res.json()
+      if (json.error || json.noResult) {
+        alert(json.message || 'Gagal melakukan sync customer')
+        return
+      }
+      setLocalOrders(prev =>
+        prev.map(o =>
+          o._id === order._id
+            ? { ...o, customCustomer: json.result?.customCustomer ?? o.customCustomer }
+            : o
+        )
+      )
+    } catch {
+      alert('Terjadi kesalahan saat sync customer')
+    } finally {
+      setSyncingOrderId(null)
+    }
+  }
+
+  async function syncAllOrderCustomers() {
+    if (!masterAccountId) return
+    setSyncLoading(true)
+    try {
+      const res = await fetch('/api/web/service-csale', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'syncAllCustomers', masterAccountId }),
+      })
+      const json = await res.json()
+      if (json.error || json.noResult) {
+        alert(json.message || 'Gagal melakukan sync customer')
+        return
+      }
+      const updatedMap = new Map<string, any>(
+        (json.result?.updatedOrders || []).map((u: any) => [u._id, u.customCustomer])
+      )
+      if (updatedMap.size > 0) {
+        setLocalOrders(prev =>
+          prev.map(o =>
+            updatedMap.has(o._id)
+              ? { ...o, customCustomer: updatedMap.get(o._id) }
+              : o
+          )
+        )
+      }
+      alert(`Sync selesai: ${json.result?.syncedCount ?? 0} service order diperbarui.`)
+    } catch {
+      alert('Terjadi kesalahan saat sync customer')
+    } finally {
+      setSyncLoading(false)
+    }
+  }
+
   function openEditModal(order: any) {
+    const cid = getOrderCustomerId(order)
+    const linkedCustomer = customers.find((c: any) => c._id === cid)
     editOrderForm.reset({
       _id: order._id,
-      customerName: order.customCustomer?.name || order.customerId || "",
-      address: order.customCustomer?.address || "",
+      customerId: cid,
+      customerName: order.customCustomer?.name || linkedCustomer?.bussinessName || "",
+      address: order.customCustomer?.address || linkedCustomer?.address || "",
       taxNumber: order.taxNumber || order.customCustomer?.taxNumber || "",
       productId: order.productId,
       price: order.price,
@@ -506,6 +609,7 @@ function XOrderContent() {
     const formData = new FormData()
     formData.append("_id", data._id)
     formData.append("id", masterAccountId)
+    formData.append("customerId", data.customerId || "")
     formData.append("customer", JSON.stringify({
       name: data.customerName,
       address: data.address
@@ -538,6 +642,7 @@ function XOrderContent() {
         if (o._id !== data._id) return o
         return {
           ...o,
+          customerId: data.customerId || undefined,
           customCustomer: {
             ...(o.customCustomer || {}),
             name: data.customerName,
@@ -609,6 +714,7 @@ function XOrderContent() {
             }
 
             directOrderForm.reset({
+              customerId: q.customerId?._id || q.customerId || "",
               customerName: q.customCustomer?.name || q.customerId?.bussinessName || q.customerId?.name || "",
               address: q.customCustomer?.address || q.customerId?.address || "",
               productId: q.productId?._id || q.productId,
@@ -698,7 +804,7 @@ function XOrderContent() {
       const matchSearch = searchTerm === "" ||
         (order.salesOrderNumber?.toLowerCase().includes(searchLower)) ||
         (order.customCustomer?.name?.toLowerCase().includes(searchLower)) ||
-        (order.customerId?.toLowerCase().includes(searchLower)) ||
+        (getOrderCustomerId(order).toLowerCase().includes(searchLower)) ||
         (order.date?.toLowerCase().includes(searchLower)) ||
         (new Date(order.date).toISOString().split('T')[0].includes(searchLower));
 
@@ -720,9 +826,20 @@ function XOrderContent() {
     return filteredOrders.slice(start, start + itemsPerPage);
   }, [filteredOrders, currentPage]);
 
+  function onDirectCustomerSelect(customerId: string) {
+    directOrderForm.setValue("customerId", customerId)
+    const customer = customers.find((c: any) => c._id === customerId)
+    if (customer) {
+      directOrderForm.setValue("customerName", customer.bussinessName)
+      directOrderForm.setValue("address", customer.address)
+      directOrderForm.setValue("taxNumber", customer.taxNumber || "")
+    }
+  }
+
   function onCustomerChange(e: any) {
     const customer = customers.find((c: any) => c.bussinessName === e.target.value)
     if (customer) {
+      directOrderForm.setValue("customerId", customer._id)
       directOrderForm.setValue("address", customer.address)
       directOrderForm.setValue("taxNumber", customer.taxNumber || "")
     }
@@ -740,6 +857,26 @@ function XOrderContent() {
             </div>
 
             <form onSubmit={directOrderForm.handleSubmit(submitDirectOrder)} className="flex flex-col gap-4 max-w-xl">
+              {/* Customer (Master) */}
+              <div className="flex flex-row items-center gap-3">
+                <label className="w-[110px] text-sm font-medium">
+                  Pilih Customer
+                </label>
+                <select
+                  {...directOrderForm.register("customerId", {
+                    onChange: (e) => onDirectCustomerSelect(e.target.value)
+                  })}
+                  className="select flex-1"
+                >
+                  <option value="">-- Pilih Customer (Opsional / Custom) --</option>
+                  {customers.map((customer: any) => (
+                    <option key={customer._id} value={customer._id}>
+                      {customer.bussinessName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Customer */}
               <div className="flex flex-row items-center gap-3">
                 <label className="w-[110px] text-sm font-medium">
@@ -1024,7 +1161,23 @@ function XOrderContent() {
                 </button>
               ))}
             </div>
-            <div className="flex flex-row gap-3 ml-auto">
+            <div className="flex flex-row gap-3 ml-auto items-center">
+              <button
+                type="button"
+                onClick={syncAllOrderCustomers}
+                disabled={syncLoading}
+                className="btn btn-sm btn-outline gap-1.5"
+                title="Sync customCustomer.name & address dengan customer.bussinessName & address"
+              >
+                {syncLoading ? (
+                  <span className="loading loading-spinner loading-xs"></span>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-4">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+                  </svg>
+                )}
+                Sync Customer
+              </button>
               <input type="search" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="Search" className="toolbar-search" />
               <button onClick={() => setDirectMode(true)} className="bg-black text-white p-3 rounded-full">
                 <HugeiconsIcon
@@ -1083,12 +1236,28 @@ function XOrderContent() {
                           searchResult.length < 1
                             ?
                             paginatedOrders?.map((s: any, index: number) => {
+                              const cid = getOrderCustomerId(s)
+                              const linkedCustomer = cid ? customers.find((c: any) => c._id === cid) : null
+                              const isOutOfSync = Boolean(
+                                linkedCustomer &&
+                                (
+                                  (s.customCustomer?.name ?? '') !== linkedCustomer.bussinessName ||
+                                  (s.customCustomer?.address ?? '') !== linkedCustomer.address
+                                )
+                              )
                               return (
                                 <tr key={index} className={s.status === 'closed' ? 'opacity-60' : ''}>
                                   <td>{s.salesOrderNumber}</td>
                                   <td>{products.filter(p => p._id === s.productId)[0]?.productName ?? '-'}</td>
                                   <td>{s.contractType}</td>
-                                  <td>{s.customCustomer ? s.customCustomer.name : s.customerId}</td>
+                                  <td>
+                                    <div className="flex flex-col items-center gap-0.5">
+                                      <span>{s.customCustomer ? s.customCustomer.name : (linkedCustomer?.bussinessName || s.customerId || '-')}</span>
+                                      {isOutOfSync && (
+                                        <span className="badge badge-warning badge-xs">Out of sync</span>
+                                      )}
+                                    </div>
+                                  </td>
                                   <td>{formatDate(s.periodStart)}</td>
                                   <td>{formatDate(s.periodEnd)}</td>
                                   <td>{s.frequency}</td>
@@ -1163,6 +1332,19 @@ function XOrderContent() {
                                               <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
                                             </svg>
                                             Edit Order
+                                          </button>
+                                        </li>
+                                        <li>
+                                          <button
+                                            onClick={() => syncSingleOrderCustomer(s)}
+                                            disabled={!cid || syncingOrderId === s._id}
+                                            className={`flex items-center gap-2 ${!cid ? 'opacity-40 cursor-not-allowed text-gray-400' : 'text-blue-700'}`}
+                                            title={!cid ? 'Pilih customer terlebih dahulu di Edit Order' : 'Sync customCustomer dengan master customer'}
+                                          >
+                                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-4">
+                                              <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+                                            </svg>
+                                            {syncingOrderId === s._id ? 'Syncing...' : 'Sync Customer'}
                                           </button>
                                         </li>
                                         <li>
@@ -1390,6 +1572,33 @@ function XOrderContent() {
           <h3 className="text-lg font-bold">Edit Service Order</h3>
 
           <input type="hidden" {...editOrderForm.register("_id")} />
+
+          <div className="flex flex-row items-center gap-3">
+            <label className="w-[110px] text-sm font-medium">Pilih Customer</label>
+            <select
+              {...editOrderForm.register("customerId", {
+                onChange: (e) => onEditCustomerSelect(e.target.value)
+              })}
+              className="select flex-1"
+            >
+              <option value="">-- Belum dipilih --</option>
+              {customers.map((customer: any) => (
+                <option key={customer._id} value={customer._id}>
+                  {customer.bussinessName}
+                </option>
+              ))}
+            </select>
+            {watchEditCustomerId && (
+              <button
+                type="button"
+                onClick={syncEditFormFromCustomer}
+                className="btn btn-sm btn-outline"
+                title="Sync nama & alamat dari master customer"
+              >
+                Sync
+              </button>
+            )}
+          </div>
 
           <div className="flex flex-row items-center gap-3">
             <label className="w-[110px] text-sm font-medium">Customer</label>

@@ -5,6 +5,7 @@ import Companie from '@/models/Companie'
 import Assignment from '@/models/Assignment'
 import User from '@/models/User'
 import CryptoJS from "crypto-js";
+import { attachSessionCookie, createSessionToken } from "@/lib/auth/session";
 
 export async function POST(request: NextRequest) {
   try {
@@ -44,7 +45,21 @@ export async function POST(request: NextRequest) {
     }
 
 
-    return NextResponse.json({
+    if (!company) {
+      return NextResponse.json({
+        noResult: true,
+        message: "Perusahaan untuk akun ini tidak ditemukan",
+        result: null
+      });
+    }
+
+    const token = createSessionToken({
+      uid: String(r._id),
+      masterAccountId: String(r.masterAccountId),
+      companyId: String(company._id),
+    })
+
+    const response = NextResponse.json({
       noResult: false,
       message: "",
       result: {
@@ -53,6 +68,8 @@ export async function POST(request: NextRequest) {
         company: company
       }
     });
+
+    return attachSessionCookie(response, token);
 
   }
   catch (e: unknown) {

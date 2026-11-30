@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Companie from '@/models/Companie'
 import Invoice from '@/models/Invoice'
 import Order from '@/models/Order'
+import ServiceOrder from '@/models/ServiceOrder'
 
 export async function POST(request: NextRequest) {
 
@@ -300,10 +301,23 @@ export async function PUT(request: NextRequest) {
       delete safeParams.paymentDate // Remove so it's not saved at root level
     }
 
+    const existingInvoice = await Invoice.findOne(filter).select('void salesOrderNumber').lean() as { void?: boolean; salesOrderNumber?: string } | null
+
     const result = await Invoice.updateOne(
       filter,
       updateQuery
     )
+
+    // When an invoice is newly voided, decrement the related ServiceOrder's billed count by 1.
+    if (safeParams.void === true && existingInvoice && !existingInvoice.void) {
+      const targetSalesOrderNumber = so || existingInvoice.salesOrderNumber
+      if (targetSalesOrderNumber) {
+        await ServiceOrder.updateOne(
+          { salesOrderNumber: targetSalesOrderNumber, billed: { $gt: 0 } },
+          { $inc: { billed: -1 } }
+        )
+      }
+    }
 
     // If financial correction values are provided (from adjustment flow),
     // also update the Order document so it stays in sync with the invoice.

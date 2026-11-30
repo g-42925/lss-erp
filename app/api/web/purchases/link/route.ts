@@ -10,6 +10,9 @@ import { getAvailableBalance } from '@/lib/finance/balance'
 
 import Purchase from '@/models/Purchase'
 
+// Respons mutation tidak boleh di-cache klien/proxy.
+const noStoreHeaders = { "Cache-Control": "no-store, max-age=0" }
+
 // Helper: ambil data bank untuk Log (reference: "BANK-NOMORREKENING", bankAccountId sebagai ObjectId)
 
 
@@ -24,7 +27,8 @@ export async function PUT(request: NextRequest) {
 
 		const d = await Purchase.findByIdAndUpdate(
 			new mongoose.Types.ObjectId(_id),
-			{ link }
+			{ link },
+			{ new: true }
 		)
 
 		return NextResponse.json(
@@ -33,7 +37,8 @@ export async function PUT(request: NextRequest) {
 				message: "Link berhasil diupdate",
 				result: d,
 				error: false
-			}
+			},
+			{ headers: noStoreHeaders }
 		)
 	}
 	catch (e: any) {
@@ -42,6 +47,6 @@ export async function PUT(request: NextRequest) {
 			message: e.message,
 			result: null,
 			error: true
-		})
+		}, { headers: noStoreHeaders })
 	}
 }
