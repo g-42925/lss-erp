@@ -1320,19 +1320,6 @@ function XOrderContent() {
                                         </li>
                                         <li>
                                           <button
-                                            onClick={() => syncSingleOrderCustomer(s)}
-                                            disabled={!cid || syncingOrderId === s._id}
-                                            className={`flex items-center gap-2 ${!cid ? 'opacity-40 cursor-not-allowed text-gray-400' : 'text-blue-700'}`}
-                                            title={!cid ? 'Pilih customer terlebih dahulu di Edit Order' : 'Sync customCustomer dengan master customer'}
-                                          >
-                                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-4">
-                                              <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
-                                            </svg>
-                                            {syncingOrderId === s._id ? 'Syncing...' : 'Sync Customer'}
-                                          </button>
-                                        </li>
-                                        <li>
-                                          <button
                                             onClick={() => openCloseConfirm(s)}
                                             className={`flex items-center gap-2 ${(s.status || 'active') === 'closed' ? 'text-green-600' : 'text-red-600'}`}
                                           >
@@ -1556,33 +1543,6 @@ function XOrderContent() {
           <h3 className="text-lg font-bold">Edit Service Order</h3>
 
           <input type="hidden" {...editOrderForm.register("_id")} />
-
-          <div className="flex flex-row items-center gap-3">
-            <label className="w-[110px] text-sm font-medium">Pilih Customer</label>
-            <select
-              {...editOrderForm.register("customerId", {
-                onChange: (e) => onEditCustomerSelect(e.target.value)
-              })}
-              className="select flex-1"
-            >
-              <option value="">-- Belum dipilih --</option>
-              {customers.map((customer: any) => (
-                <option key={customer._id} value={customer._id}>
-                  {customer.bussinessName}
-                </option>
-              ))}
-            </select>
-            {watchEditCustomerId && (
-              <button
-                type="button"
-                onClick={syncEditFormFromCustomer}
-                className="btn btn-sm btn-outline"
-                title="Sync nama & alamat dari master customer"
-              >
-                Sync
-              </button>
-            )}
-          </div>
 
           <div className="flex flex-row items-center gap-3">
             <label className="w-[110px] text-sm font-medium">Customer</label>
