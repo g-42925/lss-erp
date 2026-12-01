@@ -11,6 +11,7 @@ import ServiceOrder from "@/models/ServiceOrder";
 import Companie from "@/models/Companie";
 import Customer from "@/models/Customer";
 import "@/models/Tax";
+import { generateInvoiceNumber } from "@/lib/invoice";
 
 type Tax = {
   isPPh?: boolean;
@@ -25,18 +26,6 @@ type CustomerData = {
 };
 
 type InvoiceStatus = "active" | "draft";
-
-function formatNumber(value: number) {
-  return String(value).padStart(4, "0");
-}
-
-function getInvoiceNumber(invoiceCode: string, count: number) {
-  const now = new Date();
-  const year = String(now.getFullYear()).slice(-2);
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-
-  return `${invoiceCode}${year}${month}${formatNumber(count + 1)}`;
-}
 
 function parseNumber(
   value: FormDataEntryValue | null,
@@ -129,23 +118,22 @@ async function createInvoice({
   qty: number;
   taxes: Tax[];
 }) {
-  const invoiceCount = await Invoice.countDocuments({
-    companyId: company._id,
-    invoiceType: { $ne: "vendor_manual" },
-  });
+  const invoiceDate = new Date();
+  const invoiceNumber = await generateInvoiceNumber(
+    company._id,
+    company.invoiceCode,
+    invoiceDate
+  );
 
   return Invoice.create({
-    invoiceNumber: getInvoiceNumber(
-      company.invoiceCode,
-      invoiceCount
-    ),
+    invoiceNumber,
     companyId: company._id,
     invoiceType: "service",
     salesOrderId: serviceOrder._id,
     salesOrderNumber: serviceOrder.salesOrderNumber,
     payAmount,
     paid: false,
-    date: new Date(),
+    date: invoiceDate,
     status: "draft",
 
     paymentHistory:
@@ -1147,16 +1135,15 @@ export async function PUT(
         invoice.invoiceNumber === "xxx" ||
         !invoice.invoiceNumber
       ) {
-        const count = await Invoice.countDocuments({
-            companyId: company._id,
-            invoiceType: { $ne: "vendor_manual" },
-          });
+        const invoiceDate = invoice.date
+          ? new Date(invoice.date)
+          : new Date();
 
-        invoice.invoiceNumber =
-          getInvoiceNumber(
-            company.invoiceCode,
-            count
-          );
+        invoice.invoiceNumber = await generateInvoiceNumber(
+          company._id,
+          company.invoiceCode,
+          invoiceDate
+        );
       }
 
       await invoice.save();

@@ -5,18 +5,7 @@ import Companie from "@/models/Companie";
 import Invoice from "@/models/Invoice";
 import ServiceOrder from "@/models/ServiceOrder";
 import Tax from "@/models/Tax";
-
-function formatNumber(x: number) {
-  return String(x).padStart(4, "0");
-}
-
-function getInvoiceNumber(invoiceCode: string, count: number) {
-  const now = new Date();
-  const year = String(now.getFullYear()).slice(-2);
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-
-  return `${invoiceCode}${year}${month}${formatNumber(count + 1)}`;
-}
+import { generateInvoiceNumber } from "@/lib/invoice";
 
 function getPphDeduction(taxes: any[] = []) {
   return taxes.reduce(
@@ -181,15 +170,14 @@ export async function PUT(request: NextRequest) {
       );
 
       if (existingInvoice.invoiceNumber === "xxx" || !existingInvoice.invoiceNumber) {
-        const invoiceCount = await Invoice.countDocuments({
-          invoiceType: { $ne: "vendor_manual" },
-          companyId: company._id,
+        const invoiceDate = params.date
+          ? new Date(params.date)
+          : (existingInvoice.date ? new Date(existingInvoice.date) : new Date());
 
-        });
-
-        existingInvoice.invoiceNumber = getInvoiceNumber(
+        existingInvoice.invoiceNumber = await generateInvoiceNumber(
+          company._id,
           company.invoiceCode,
-          invoiceCount
+          invoiceDate
         );
       }
 
@@ -230,32 +218,12 @@ export async function PUT(request: NextRequest) {
       });
     }
 
-    const now = new Date();
+    const invoiceDate = params.date ? new Date(params.date) : new Date();
 
-    const startOfMonth = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      1
-    );
-
-    const startOfNextMonth = new Date(
-      now.getFullYear(),
-      now.getMonth() + 1,
-      1
-    );
-
-    const invoiceCount = await Invoice.countDocuments({
-      companyId: company._id,
-      invoiceType: { $ne: "vendor_manual" },
-      date: {
-        $gte: startOfMonth,
-        $lt: startOfNextMonth
-      }
-    });
-
-    const invoiceNumber = getInvoiceNumber(
+    const invoiceNumber = await generateInvoiceNumber(
+      company._id,
       company.invoiceCode,
-      invoiceCount
+      invoiceDate
     );
 
     await ServiceOrder.updateOne(
@@ -272,7 +240,7 @@ export async function PUT(request: NextRequest) {
     const newInvoice = await Invoice.create({
       companyId: company._id,
       salesOrderId: so._id,
-      date: params.date ? new Date(params.date) : new Date(),
+      date: invoiceDate,
       invoiceNumber,
       salesOrderNumber: so.salesOrderNumber,
       paid: false,

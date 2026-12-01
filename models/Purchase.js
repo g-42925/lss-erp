@@ -13,6 +13,8 @@ const PurchaseItemSchema = new mongoose.Schema({
 const PurchaseSchema = new mongoose.Schema({
   description: { type: String, required: false },
   purchaseOrderNumber: { type: String, required: true },
+  // Kunci idempotensi untuk aksi yang dikirim ulang dari antrean offline.
+  lastClientOpId: { type: String, required: false },
   tmpPurchaseOrderNumber: { type: String, required: false },
   measurementId: { type: mongoose.Schema.Types.ObjectId, required: false },
   createdBy: { type: mongoose.Schema.Types.ObjectId, required: true },

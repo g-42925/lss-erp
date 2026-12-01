@@ -21,6 +21,22 @@ export async function POST(request: NextRequest) {
 
     const email = body.get("email") as string
     const masterAccountId = body.get("masterAccountId") as string
+    // Kunci idempotensi dari antrean offline: percobaan ulang tidak boleh
+    // membuat work order ganda kalau respons sebelumnya hilang.
+    const clientRequestId = (body.get("clientRequestId") as string) || ""
+
+    if (clientRequestId) {
+      const existing = await WorkOrder.findOne({ clientRequestId })
+      if (existing) {
+        return NextResponse.json({
+          noResult: false,
+          message: "Work order already created",
+          alreadySynced: true,
+          result: existing,
+          error: false
+        })
+      }
+    }
 
     const user = await User.findOne({ email })
     const role = await Role.findOne({ _id: user.roleId })
@@ -73,6 +89,7 @@ export async function POST(request: NextRequest) {
         addedOn: new Date(),
         requestedBy: `${roleName} ${user.name}`,
         masterAccountId: masterAccountId || user.masterAccountId,
+        ...(clientRequestId ? { clientRequestId } : {}),
       })
 
       return NextResponse.json(
@@ -95,6 +112,7 @@ export async function POST(request: NextRequest) {
         addedOn: new Date(),
         requestedBy: user ? `${roleName} ${user.name}` : "Unknown",
         masterAccountId: masterAccountId || (user ? user.masterAccountId : "unknown"),
+        ...(clientRequestId ? { clientRequestId } : {}),
       })
 
       return NextResponse.json({

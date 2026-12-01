@@ -17,7 +17,19 @@ import {
   deleteOfflinePurchaseRecord as dbDeleteOfflinePurchaseRecord,
   listOfflineRows as dbListOfflineRows,
   bulkPutOfflineRows as dbBulkPutOfflineRows,
+  listOfflinePurchaseOps as dbListOfflinePurchaseOps,
+  deleteOfflinePurchaseOp as dbDeleteOfflinePurchaseOp,
 } from "@/lib/offline/db"
+import {
+  registerBackgroundSync,
+  syncPendingPurchases,
+} from "@/lib/offline/sync"
+import {
+  PurchaseOpType,
+  purchaseOpLabel,
+  queuePurchaseOperation,
+  syncPendingPurchaseOperations,
+} from "@/lib/offline/purchase-ops"
 
 
 import {
@@ -101,6 +113,42 @@ function Purchases() {
 
   // ─── State data offline yang perlu disinkronkan ───────────────────────────
   const [offlinePurchases, setOfflinePurchases] = useState<any[]>([])
+  // Aksi PR (edit/approve/reject/void/order) yang dilakukan tanpa jaringan.
+  const [pendingOps, setPendingOps] = useState<any[]>([])
+
+  async function loadPendingOps() {
+    try {
+      setPendingOps((await dbListOfflinePurchaseOps()) || [])
+    } catch (e: any) {
+      console.error("Gagal membaca antrean aksi PR offline:", e)
+    }
+  }
+
+  /**
+   * Saat offline, aksi PR disimpan ke antrean dan diterapkan ke tampilan
+   * optimistis. Mengembalikan true kalau aksi sudah diantrekan sehingga
+   * pemanggil tidak perlu memanggil server.
+   */
+  async function queueIfOffline(
+    type: PurchaseOpType,
+    purchaseId: string,
+    payload: Record<string, any>,
+    onQueued?: () => void,
+  ): Promise<boolean> {
+    if (isOnline) return false
+    try {
+      await queuePurchaseOperation({ type, purchaseId, payload })
+      onQueued?.()
+      await loadPendingOps()
+      alert(
+        `Offline: ${purchaseOpLabel(type)} disimpan di perangkat dan akan dikirim otomatis saat online.`,
+      )
+    } catch (e: any) {
+      console.error("Gagal menyimpan aksi PR offline:", e)
+      alert("Gagal menyimpan aksi offline di perangkat ini.")
+    }
+    return true
+  }
 
   async function loadOfflinePurchases() {
     try {
@@ -144,89 +192,74 @@ function Purchases() {
   const [isSyncingAll, setIsSyncingAll] = useState(false)
   const [syncingItemPoNumber, setSyncingItemPoNumber] = useState<string | null>(null)
 
-  async function syncSingleOfflinePurchase(item: any) {
+  async function syncSingleOfflinePurchase(item: any, options: { silent?: boolean } = {}) {
     if (!isOnline) {
-      alert("Perangkat Anda saat ini sedang offline. Sambungkan ke jaringan internet untuk melakukan sinkronisasi.")
+      // Tanpa jaringan, serahkan ke Background Sync supaya tetap dicoba saat
+      // koneksi kembali walau tab sudah ditutup.
+      void registerBackgroundSync()
+      if (!options.silent) {
+        alert("Perangkat Anda saat ini sedang offline. Sinkronisasi akan berjalan otomatis begitu koneksi kembali.")
+      }
       return
     }
 
     setSyncingItemPoNumber(item.tmpPurchaseOrderNumber)
     try {
-      const res = await fetch("/api/web/purchases/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          purchase: item,
-          masterAccountId,
-        }),
-      })
+      const outcome = await syncPendingPurchases({ purchases: [item], masterAccountId })
+      const result = outcome.results[0]
 
-      const data = await res.json()
-      if (!res.ok || !data.success) {
-        const errorMsg = data.results?.[0]?.error || data.message || "Gagal menyinkronkan data ke server"
-        alert(`Gagal sinkronisasi: ${errorMsg}`)
+      if (outcome.syncedCount > 0) {
+        // Jika data berhasil dibuat di server dan tipe cocok dengan filter saat ini, tambahkan ke list
+        const createdData = result?.data
+        if (createdData && createdData.purchaseType === filterType) {
+          setPr((current) => [createdData, ...current])
+        }
+        await loadOfflinePurchases()
+        if (!options.silent) {
+          alert(`Data purchase ${item.tmpPurchaseOrderNumber} berhasil disinkronkan ke server!`)
+        }
         return
       }
 
-      // Hapus data dari IndexedDB lokal
-      await dbDeleteOfflinePurchaseRecord(item.tmpPurchaseOrderNumber)
-
-      // Jika data berhasil dibuat di server dan tipe cocok dengan filter saat ini, tambahkan ke list
-      const createdData = data.results?.[0]?.data
-      if (createdData && createdData.purchaseType === filterType) {
-        setPr((current) => [createdData, ...current])
-      }
-
       await loadOfflinePurchases()
-      alert(`Data purchase ${item.tmpPurchaseOrderNumber} berhasil disinkronkan ke server!`)
+      if (outcome.retryable) void registerBackgroundSync()
+      if (!options.silent) {
+        const errorMsg = result?.error || outcome.message || "Gagal menyinkronkan data ke server"
+        alert(`Gagal sinkronisasi: ${errorMsg}`)
+      }
     } catch (e: any) {
       console.error("Error syncing single purchase:", e)
-      alert("Terjadi kesalahan saat menyinkronkan data: " + (e?.message || e))
+      if (!options.silent) {
+        alert("Terjadi kesalahan saat menyinkronkan data: " + (e?.message || e))
+      }
     } finally {
       setSyncingItemPoNumber(null)
     }
   }
 
-  async function syncAllOfflinePurchases() {
+  async function syncAllOfflinePurchases(options: { silent?: boolean; purchases?: any[] } = {}) {
+    const drafts = options.purchases ?? offlinePurchases
+
     if (!isOnline) {
-      alert("Perangkat Anda saat ini sedang offline. Sambungkan ke jaringan internet untuk melakukan sinkronisasi.")
+      void registerBackgroundSync()
+      if (!options.silent) {
+        alert("Perangkat Anda saat ini sedang offline. Sinkronisasi akan berjalan otomatis begitu koneksi kembali.")
+      }
       return
     }
 
-    if (offlinePurchases.length === 0) {
-      alert("Tidak ada data purchase offline yang perlu disinkronkan.")
+    if (drafts.length === 0) {
+      if (!options.silent) alert("Tidak ada data purchase offline yang perlu disinkronkan.")
       return
     }
 
     setIsSyncingAll(true)
     try {
-      const res = await fetch("/api/web/purchases/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          purchases: offlinePurchases,
-          masterAccountId,
-        }),
-      })
-
-      const data = await res.json()
-      if (!res.ok) {
-        alert(`Gagal sinkronisasi: ${data.message || "Terjadi kesalahan di server"}`)
-        return
-      }
-
-      const results: any[] = data.results || []
-      const successfulItems = results.filter((r) => r.success)
-
-      // Hapus semua item yang berhasil disinkronkan dari IndexedDB
-      for (const item of successfulItems) {
-        if (item.tmpPurchaseOrderNumber) {
-          await dbDeleteOfflinePurchaseRecord(item.tmpPurchaseOrderNumber)
-        }
-      }
+      const outcome = await syncPendingPurchases({ purchases: drafts, masterAccountId })
 
       // Tambahkan item yang berhasil ke state tabel jika sesuai filterType
-      const newPrs = successfulItems
+      const newPrs = outcome.results
+        .filter((r) => r.success)
         .map((r) => r.data)
         .filter((p) => p && p.purchaseType === filterType)
 
@@ -236,15 +269,27 @@ function Purchases() {
 
       await loadOfflinePurchases()
 
-      if (data.failedCount === 0) {
-        alert(`Semua data purchase offline (${data.syncedCount}) berhasil disinkronkan ke server!`)
-        syncModalRef.current?.close()
-      } else {
-        alert(`${data.syncedCount} data berhasil disinkronkan, ${data.failedCount} data gagal. Silakan periksa kembali sisa data offline.`)
+      if (outcome.failedCount === 0 && outcome.syncedCount > 0) {
+        if (!options.silent) {
+          alert(`Semua data purchase offline (${outcome.syncedCount}) berhasil disinkronkan ke server!`)
+          syncModalRef.current?.close()
+        }
+        return
+      }
+
+      if (outcome.retryable) void registerBackgroundSync()
+      if (!options.silent) {
+        if (outcome.syncedCount > 0) {
+          alert(`${outcome.syncedCount} data berhasil disinkronkan, ${outcome.failedCount} data gagal. Silakan periksa kembali sisa data offline.`)
+        } else {
+          alert(`Gagal sinkronisasi: ${outcome.message || "Terjadi kesalahan saat menghubungi server"}`)
+        }
       }
     } catch (e: any) {
       console.error("Error syncing all purchases:", e)
-      alert("Terjadi kesalahan saat menyinkronkan data: " + (e?.message || e))
+      if (!options.silent) {
+        alert("Terjadi kesalahan saat menyinkronkan data: " + (e?.message || e))
+      }
     } finally {
       setIsSyncingAll(false)
     }
@@ -461,6 +506,132 @@ function Purchases() {
   }
 
   const isOnline = useOnlineStatus()
+
+  // ─── Auto-sync: kembali online, halaman dibuka, dan saat kembali fokus ────
+  const [syncingOps, setSyncingOps] = useState(false)
+  const [autoSyncState, setAutoSyncState] = useState<{
+    running: boolean
+    lastMessage: string | null
+    lastAt: number | null
+  }>({ running: false, lastMessage: null, lastAt: null })
+  const wasOnlineRef = useRef(isOnline)
+  const autoSyncRunningRef = useRef(false)
+
+  async function runAutoSync(trigger: "online" | "mount" | "focus") {
+    if (autoSyncRunningRef.current || !navigator.onLine) return
+    autoSyncRunningRef.current = true
+    try {
+      const [drafts, ops] = await Promise.all([dbListOfflinePurchases(), dbListOfflinePurchaseOps()])
+      if (drafts.length === 0 && ops.length === 0) return
+
+      setAutoSyncState((state) => ({ ...state, running: true }))
+
+      // Aksi pada PR yang sudah ada (edit/approve/reject/void/order) dikirim
+      // lebih dulu supaya urutannya tetap benar sebelum draft baru dibuat.
+      let opOutcome: { syncedCount: number; failedCount: number; retryable: boolean; message?: string } | null = null
+      if (ops.length > 0) {
+        opOutcome = await syncPendingPurchaseOperations({ operations: ops })
+        await loadPendingOps()
+        if (opOutcome.syncedCount > 0) refreshPurchases()
+      }
+
+      const outcome = drafts.length > 0
+        ? await syncPendingPurchases({ purchases: drafts, masterAccountId })
+        : { results: [] as any[], syncedCount: 0, failedCount: 0, retryable: false, message: undefined as string | undefined }
+
+      const newPrs = outcome.results
+        .filter((r) => r.success)
+        .map((r) => r.data)
+        .filter((p) => p && p.purchaseType === filterType)
+      if (newPrs.length > 0) {
+        setPr((current) => [...newPrs, ...current])
+      }
+      await loadOfflinePurchases()
+
+      setAutoSyncState({
+        running: false,
+        lastAt: Date.now(),
+        lastMessage:
+          outcome.syncedCount > 0
+            ? `${outcome.syncedCount} draft tersinkron otomatis${outcome.failedCount > 0 ? `, ${outcome.failedCount} gagal` : ""}`
+            : `Sinkron otomatis belum berhasil: ${outcome.message || "server tidak merespons"}`,
+      })
+
+      // Masih ada gangguan: minta browser mencoba lagi di latar belakang.
+      if (outcome.retryable || outcome.failedCount > 0) void registerBackgroundSync()
+    } catch (e: any) {
+      console.error(`Auto-sync (${trigger}) gagal:`, e)
+      setAutoSyncState({
+        running: false,
+        lastAt: Date.now(),
+        lastMessage: `Sinkron otomatis gagal: ${e?.message || e}`,
+      })
+      void registerBackgroundSync()
+    } finally {
+      autoSyncRunningRef.current = false
+    }
+  }
+
+  async function syncPendingOpsNow() {
+    if (syncingOps) return
+    setSyncingOps(true)
+    try {
+      const ops = await dbListOfflinePurchaseOps()
+      if (ops.length === 0) return
+      const outcome = await syncPendingPurchaseOperations({ operations: ops })
+      await loadPendingOps()
+      if (outcome.syncedCount > 0) {
+        refreshPurchases()
+        alert(`${outcome.syncedCount} aksi PR berhasil dikirim${outcome.failedCount > 0 ? `, ${outcome.failedCount} gagal` : ""}.`)
+      } else if (outcome.failedCount > 0) {
+        alert(`Gagal mengirim aksi PR: ${outcome.message || "server tidak merespons"}`)
+      }
+    } catch (e: any) {
+      console.error("Sinkron aksi PR gagal:", e)
+      alert("Gagal mengirim aksi PR.")
+    } finally {
+      setSyncingOps(false)
+    }
+  }
+
+  async function cancelPendingOp(opId: string) {
+    try {
+      await dbDeleteOfflinePurchaseOp(opId)
+      await loadPendingOps()
+    } catch (e: any) {
+      console.error("Gagal membatalkan aksi offline:", e)
+    }
+  }
+
+  // Sinkron otomatis begitu perangkat kembali online.
+  useEffect(() => {
+    if (isOnline && !wasOnlineRef.current) void runAutoSync("online")
+    wasOnlineRef.current = isOnline
+  }, [isOnline])
+
+  // Percobaan awal saat halaman dibuka, lalu ulang saat tab kembali fokus/terlihat
+  // (draft yang gagal dicoba lagi tanpa menunggu pengguna menekan tombol).
+  useEffect(() => {
+    if (navigator.onLine) void runAutoSync("mount")
+    void loadPendingOps()
+
+    const retry = () => {
+      if (navigator.onLine) void runAutoSync("focus")
+    }
+    const onVisible = () => {
+      if (document.visibilityState === "visible") retry()
+    }
+
+    window.addEventListener("online", retry)
+    window.addEventListener("focus", retry)
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      window.removeEventListener("online", retry)
+      window.removeEventListener("focus", retry)
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [])
+
 
 
   function toggleExpand(id: string) {
@@ -1247,6 +1418,8 @@ function Purchases() {
           })
           console.log('berhasil simpan purchase offline')
           await loadOfflinePurchases()
+          // Daftarkan Background Sync: draft ini tetap dikirim walau tab ditutup.
+          void registerBackgroundSync()
           alert("Data pembelian berhasil disimpan secara lokal (offline) dan menunggu sinkronisasi.")
           newPrForm.reset()
           setAddItems([])
@@ -1358,7 +1531,7 @@ function Purchases() {
         ? parseFloat(editTotalOverride) || 0
         : autoTotal
 
-      const payload = JSON.stringify({
+      const payloadObj = {
         _id: data._id,
         date: data.customDate ? new Date(data.customDate) : undefined,
         action: "edit_pr",
@@ -1373,7 +1546,16 @@ function Purchases() {
         })),
         finalPrice,
         ...(editTotalMode === "manual" && editTotalOverride !== "" ? { finalPriceOverride: parseFloat(editTotalOverride) } : {}),
-      })
+      }
+
+      if (
+        await queueIfOffline("edit", data._id, payloadObj, () => {
+          editRef.current?.close()
+          setEditItems([])
+        })
+      ) return
+
+      const payload = JSON.stringify(payloadObj)
 
       await editFn.fn("", payload, () => {
         editRef.current?.close()
@@ -1383,12 +1565,31 @@ function Purchases() {
       return
     }
 
-    const payload = JSON.stringify({
+    const payloadObj = {
       ...data,
       date: data.customDate ? new Date(data.customDate) : undefined,
       action: undefined,
       status: "requested",
-    })
+    }
+
+    if (
+      await queueIfOffline("edit", data._id, payloadObj, () => {
+        if (filterType === "service") {
+          target.description = data.description
+          target.finalPrice = data.finalPrice
+          target.vendorId = data.vendorId
+          target.vendor =
+            vendors.find(
+              (vendor) => vendor._id === data.vendorId
+            ) || target.vendor
+          if (data.customDate) target.date = new Date(data.customDate).toISOString()
+          setPr([...pr])
+        }
+        editRef.current?.close()
+      })
+    ) return
+
+    const payload = JSON.stringify(payloadObj)
 
     await editFn.fn("", payload, (result) => {
       if (filterType === "service") {
@@ -1602,7 +1803,7 @@ function Purchases() {
       return
     }
 
-    const payload = JSON.stringify({
+    const payloadObj = {
       ...data,
       finalPrice,
       grossFinalPrice: undefined,
@@ -1621,7 +1822,15 @@ function Purchases() {
       nonCashDstNumber: data.nonCashDstNumber != "" ? data.nonCashDstNumber : '-',
       nonCashDstDescription: data.nonCashDstDesc != "" ? data.nonCashDstDesc : '-',
       link: data.link
-    })
+    }
+
+    if (
+      await queueIfOffline("order", data._id, payloadObj, () => {
+        orderRef.current?.close()
+      })
+    ) return
+
+    const payload = JSON.stringify(payloadObj)
 
     await editFn.fn("", payload, () => {
       orderRef.current?.close()
@@ -1824,11 +2033,23 @@ function Purchases() {
   }
 
   async function approve(id: string) {
-    const payload = JSON.stringify({
+    const payloadObj = {
       _id: id,
       action: "approve_pr",
       userId: user,
-    })
+    }
+
+    if (
+      await queueIfOffline("approve", id, payloadObj, () => {
+        setPr((current) =>
+          current.map((item) =>
+            item._id === id ? { ...item, status: "_approved" } : item
+          )
+        )
+      })
+    ) return
+
+    const payload = JSON.stringify(payloadObj)
 
     await editFn.fn("", payload, () => {
       setPr((current) =>
@@ -1849,11 +2070,23 @@ function Purchases() {
       return
     }
 
-    const payload = JSON.stringify({
+    const payloadObj = {
       _id: id,
       action: "reject_pr",
       userId: user,
-    })
+    }
+
+    if (
+      await queueIfOffline("reject", id, payloadObj, () => {
+        setPr((current) =>
+          current.map((item) =>
+            item._id === id ? { ...item, status: "_rejected" } : item
+          )
+        )
+      })
+    ) return
+
+    const payload = JSON.stringify(payloadObj)
 
     await editFn.fn("", payload, () => {
       setPr((current) =>
@@ -1865,7 +2098,7 @@ function Purchases() {
     })
   }
 
-  function makeVoid(purchase: any) {
+  async function makeVoid(purchase: any) {
     const approvalCode = prompt(
       "Enter approval code to void"
     )
@@ -1878,13 +2111,25 @@ function Purchases() {
       return
     }
 
-    const payload = JSON.stringify({
+    const payloadObj = {
       _id: purchase._id,
       status: "void",
       approvalCode,
       voidedBy: user,
       voidedAt: new Date(),
-    })
+    }
+
+    if (
+      await queueIfOffline("void", purchase._id, payloadObj, () => {
+        setPr((current) =>
+          current.map((item) =>
+            item._id === purchase._id ? { ...item, status: "void" } : item
+          )
+        )
+      })
+    ) return
+
+    const payload = JSON.stringify(payloadObj)
 
     editFn.fn("", payload, (result) => {
       if (result === null) return
@@ -2034,16 +2279,16 @@ function Purchases() {
   return (
     <>
       <div className="min-h-full p-3 md:p-6 flex flex-col gap-3 text-black">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-2xl text-black">
+        <div className="flex items-center justify-between gap-3 bg-white rounded-lg px-3 py-2">
+          <span className="text-2xl font-semibold text-slate-900">
             Purchases Requisition
           </span>
 
           <div className="flex items-center gap-2">
             <div
               className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold ${isOnline
-                ? "bg-green-100 text-green-700"
-                : "bg-red-100 text-red-700"
+                ? "bg-green-100 text-green-800"
+                : "bg-red-100 text-red-800"
                 }`}
             >
               <span
@@ -2055,6 +2300,47 @@ function Purchases() {
             </div>
           </div>
         </div>
+
+        {/* BANNER AKSI PR OFFLINE (edit/approve/reject/void/order) */}
+        {pendingOps.length > 0 && (
+          <div className="bg-sky-50 border border-sky-300 rounded-xl p-3 px-4 flex flex-col gap-2 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p className="font-semibold text-sky-950 text-sm">
+                {pendingOps.length} aksi PR menunggu dikirim
+                {!isOnline && " (akan dikirim otomatis saat online)"}
+              </p>
+              {isOnline && (
+                <button
+                  type="button"
+                  onClick={syncPendingOpsNow}
+                  disabled={syncingOps}
+                  className="btn btn-xs bg-sky-600 hover:bg-sky-700 text-white border-sky-700"
+                >
+                  {syncingOps ? "Mengirim..." : "Kirim sekarang"}
+                </button>
+              )}
+            </div>
+            <ul className="flex flex-col gap-1">
+              {pendingOps.map((op) => (
+                <li key={op.opId} className="flex flex-row flex-wrap items-center gap-2 text-xs text-sky-950">
+                  <span className="font-medium">{op.label}</span>
+                  <span className="text-gray-600">#{String(op.purchaseId).slice(-6)}</span>
+                  {op._syncAttempts > 0 && (
+                    <span className="text-red-800">gagal {op._syncAttempts}×: {op._lastSyncError}</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => cancelPendingOp(op.opId)}
+                    className="btn btn-xs btn-outline ml-auto"
+                    aria-label={`Batalkan ${op.label}`}
+                  >
+                    Batalkan
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* BANNER NOTIFIKASI SINKRONISASI (JIKA ADA DATA) */}
         {offlinePurchases.length > 0 && (
@@ -2813,6 +3099,14 @@ function Purchases() {
                         <td className="text-xs text-gray-700 whitespace-nowrap">{formattedDate}</td>
                         <td className="font-mono text-xs font-bold text-gray-800 whitespace-nowrap">
                           {item.tmpPurchaseOrderNumber}
+                          {item._syncAttempts ? (
+                            <span
+                              className="ml-1 font-sans text-[10px] font-medium text-red-600"
+                              title={item._lastSyncError || "Sinkronisasi gagal, akan dicoba otomatis"}
+                            >
+                              gagal {item._syncAttempts}×
+                            </span>
+                          ) : null}
                         </td>
                         <td>
                           <span
@@ -2904,9 +3198,19 @@ function Purchases() {
 
           {/* Modal Footer */}
           <div className="modal-action mt-0 flex items-center justify-between border-t border-gray-200 pt-3">
-            <span className="text-xs text-gray-500">
-              Status Jaringan: <strong className={isOnline ? "text-green-600" : "text-red-500"}>{isOnline ? "Online" : "Offline"}</strong>
-            </span>
+            <div className="flex flex-col gap-0.5 text-xs text-gray-500">
+              <span>
+                Status Jaringan: <strong className={isOnline ? "text-green-600" : "text-red-500"}>{isOnline ? "Online" : "Offline"}</strong>
+              </span>
+              <span>
+                Sinkron otomatis:{" "}
+                <strong className={autoSyncState.running ? "text-amber-600" : "text-gray-700"}>
+                  {autoSyncState.running
+                    ? "berjalan..."
+                    : autoSyncState.lastMessage || "aktif saat online, kembali fokus, dan di latar belakang"}
+                </strong>
+              </span>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -2918,7 +3222,7 @@ function Purchases() {
               <button
                 type="button"
                 disabled={offlinePurchases.length === 0 || isSyncingAll}
-                onClick={syncAllOfflinePurchases}
+                onClick={() => { void syncAllOfflinePurchases() }}
                 className={`btn btn-sm text-white font-medium gap-1.5 ${isOnline && offlinePurchases.length > 0 && !isSyncingAll
                   ? "bg-amber-600 hover:bg-amber-700 border-amber-700"
                   : "bg-gray-400 border-gray-400 cursor-not-allowed"

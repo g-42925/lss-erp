@@ -10,6 +10,7 @@ import Companie from '@/models/Companie'
 import Product from '@/models/Product'
 import Reservation from '@/models/Reservation'
 import Warehouse from '@/models/Warehouse'
+import { generateInvoiceNumber } from '@/lib/invoice'
 import mongoose from "mongoose";
 
 export async function GET(request: NextRequest) {
@@ -88,10 +89,6 @@ export async function POST(request: NextRequest) {
 
 	const salesOrderNumber = `SO-${String(Date.now()).slice(-5)}`
 
-	function formatNumber(x: number) {
-		return String(x).padStart(4, '0');
-	}
-
 	try {
 		await connectToDatabase()
 		const now = new Date()
@@ -101,10 +98,6 @@ export async function POST(request: NextRequest) {
 		})
 
 		const pickup = new Date(params.pickupDate)
-
-		const orders = await Order.find({
-			companyId: company._id,
-		})
 
 		const result = await Order.create({
 			companyId: company._id,
@@ -126,9 +119,12 @@ export async function POST(request: NextRequest) {
 
 		const paid = params.debt === 'yes' ? false : true
 
-		const shortYear = String(now.getFullYear()).slice(-2);
-		const month = String(now.getMonth() + 1).padStart(2, '0');
-		const invoiceNumber = `${company.invoiceCode}${shortYear}${month}${formatNumber(orders.length + 1)}`
+		const invoiceDate = Number.isNaN(pickup.getTime()) ? now : pickup
+		const invoiceNumber = await generateInvoiceNumber(
+			company._id,
+			company.invoiceCode,
+			invoiceDate
+		)
 
 		const status = pickup.toLocaleDateString() === now.toLocaleDateString() ? 'active' : 'draft'
 
@@ -140,7 +136,7 @@ export async function POST(request: NextRequest) {
 			salesOrderId: result._id,
 			salesOrderNumber: result.salesOrderNumber,
 			payAmount: params.payAmount,
-			date: new Date(params.pickupDate),
+			date: invoiceDate,
 			paid: paid,
 			paymentHistory: [
 				{

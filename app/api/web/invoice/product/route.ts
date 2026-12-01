@@ -5,12 +5,9 @@ import Companie from '@/models/Companie'
 import Invoice from '@/models/Invoice'
 import Order from '@/models/Order'
 import ServiceOrder from '@/models/ServiceOrder'
+import { generateInvoiceNumber } from '@/lib/invoice'
 
 export async function POST(request: NextRequest) {
-
-  function formatNumber(x: number) {
-    return String(x).padStart(4, '0');
-  }
 
   try {
     await connectToDatabase()
@@ -23,21 +20,18 @@ export async function POST(request: NextRequest) {
       salesOrderNumber: params.salesOrderNumber
     })
 
-    const invoiceCount = await Invoice.countDocuments({
-      companyId: company._id,
-      invoiceType: { $ne: "vendor_manual" },
-    })
-
-    const now = new Date();
-    const shortYear = String(now.getFullYear()).slice(-2);
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const invoiceNumber = `${company.invoiceCode}${shortYear}${month}${formatNumber(invoiceCount + 1)}`
+    const invoiceDate = params.date ? new Date(params.date) : new Date();
+    const invoiceNumber = await generateInvoiceNumber(
+      company._id,
+      company.invoiceCode,
+      invoiceDate
+    );
 
     const result: any = await Invoice.create({
       ...params,
       companyId: company._id,
       salesOrderId: order._id,
-      date: params.date ? new Date(params.date) : new Date(),
+      date: invoiceDate,
       invoiceNumber: invoiceNumber,
       paid: false,
       payAmount: 0,

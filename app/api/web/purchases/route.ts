@@ -4,6 +4,7 @@ import { Types, PipelineStage } from 'mongoose'
 import { connectToDatabase } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import { getAvailableBalance } from '@/lib/finance/balance'
+import { nextPurchaseOrderNumber } from '@/lib/purchases/po-number'
 
 
 import Measurement from '@/models/Measurement'
@@ -11,6 +12,7 @@ import Product from '@/models/Product'
 import Batche from '@/models/Batche'
 import Asset from '@/models/Asset'
 import Purchase from '@/models/Purchase'
+import PoSequence from '@/models/PoSequence'
 import Companie from '@/models/Companie'
 import Supplier from "@/models/Supplier";
 import Vendor from "@/models/Vendor";
@@ -52,9 +54,26 @@ export async function PUT(request: NextRequest) {
     const body = await request.json()
     const { _id, ...rest } = body
 
+    // Aksi yang diputar ulang dari antrean offline membawa clientOpId. Kalau
+    // aksi yang sama sudah pernah diterapkan, jangan terapkan dua kali
+    // (mis. approve ganda atau PO dobel).
+    const clientOpId = typeof rest.clientOpId === "string" ? rest.clientOpId : ""
+    const opStamp = clientOpId ? { lastClientOpId: clientOpId } : {}
+    if (clientOpId) {
+      const applied = await Purchase.findById(_id).select("lastClientOpId").lean()
+      if ((applied as any)?.lastClientOpId === clientOpId) {
+        return NextResponse.json({
+          noResult: false,
+          message: "Already applied",
+          result: true,
+          error: false,
+          deduplicated: true
+        })
+      }
+    }
+
     if (rest.action) {
-      switch (rest.action) {
-        case "edit_pr":
+      switch (rest.action) {        case "edit_pr":
           const editPrData: any = {};
           if (rest.date) editPrData.date = new Date(rest.date);
           if (rest.customSupplier !== undefined) editPrData.customSupplier = rest.customSupplier;
@@ -69,26 +88,28 @@ export async function PUT(request: NextRequest) {
             if (rest.finalPrice !== undefined) editPrData.finalPrice = rest.finalPrice;
             if (rest.productId !== undefined) editPrData.productId = rest.productId;
           }
-          await Purchase.findByIdAndUpdate(_id, editPrData);
+          await Purchase.findByIdAndUpdate(_id, { ...editPrData, ...opStamp });
           return NextResponse.json({ noResult: false, message: "PR updated", result: true, error: false });
         case "apply_pph_tax":
           await Purchase.findByIdAndUpdate(_id, {
             finalPrice: rest.finalPrice,
             grossFinalPrice: rest.grossFinalPrice,
             appliedTaxes: rest.appliedTaxes,
+            ...opStamp,
           });
           return NextResponse.json({ noResult: false, message: "Tax applied", result: true, error: false });
         case "edit_noncash_dst":
           await Purchase.findByIdAndUpdate(_id, {
             "nonCashDst.accountNumber": rest.accountNumber,
             "nonCashDst.description": rest.description,
+            ...opStamp,
           });
           return NextResponse.json({ noResult: false, message: "nonCashDst updated", result: true, error: false });
         case "approve_pr":
-          await Purchase.findByIdAndUpdate(_id, { status: "approved", approvedBy: rest.userId, approvedAt: new Date() });
+          await Purchase.findByIdAndUpdate(_id, { status: "approved", approvedBy: rest.userId, approvedAt: new Date(), ...opStamp });
           return NextResponse.json({ noResult: false, message: "PR approved", result: true, error: false });
         case "reject_pr":
-          await Purchase.findByIdAndUpdate(_id, { status: "rejected" });
+          await Purchase.findByIdAndUpdate(_id, { status: "rejected", ...opStamp });
           return NextResponse.json({ noResult: false, message: "PR rejected", result: true, error: false });
         case "convert_to_po":
           const prForBal = await Purchase.findById(_id);
@@ -122,7 +143,7 @@ export async function PUT(request: NextRequest) {
             updateData.customSupplier = rest.customSupplier;
             updateData.link = rest.link
           }
-          await Purchase.findByIdAndUpdate(_id, updateData);
+          await Purchase.findByIdAndUpdate(_id, { ...updateData, ...opStamp });
 
           if (rest.payAmount && rest.payAmount > 0) {
             const bankInfo1 = await getBankInfo(rest.paymentMethod, rest.bankAccountId)
@@ -155,6 +176,7 @@ export async function PUT(request: NextRequest) {
         await Purchase.findByIdAndUpdate(
           _id, {
           ...rest,
+          ...opStamp,
           status
         }
         )
@@ -933,32 +955,12 @@ export async function POST(request: NextRequest) {
       throw new Error('Invalid purchase date')
     }
 
-    const year = String(purchaseDate.getUTCFullYear()).slice(-2)
-    const month = String(purchaseDate.getUTCMonth() + 1).padStart(2, '0')
-
-    const startOfMonth = new Date(Date.UTC(
-      purchaseDate.getUTCFullYear(),
-      purchaseDate.getUTCMonth(),
-      1
-    ))
-
-    const startOfNextMonth = new Date(Date.UTC(
-      purchaseDate.getUTCFullYear(),
-      purchaseDate.getUTCMonth() + 1,
-      1
-    ))
-
-    const purchaseCount = await Purchase.countDocuments({
-      companyId: company._id,
-      date: {
-        $gte: startOfMonth,
-        $lt: startOfNextMonth
-      }
-    })
-
-    const purchaseOrderNumber = `PO - ${year}${month}${String(
-      purchaseCount + 1
-    ).padStart(2, '0')}`
+    const purchaseOrderNumber = await nextPurchaseOrderNumber(
+      Purchase,
+      PoSequence,
+      company._id,
+      purchaseDate
+    )
 
     // ─── Price increase alert: legacy single-item ─────────────────
     let priceAlert = undefined

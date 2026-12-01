@@ -11,6 +11,8 @@ const WorkOrderSchema = new mongoose.Schema({
   addedOn: { type: Date, default: Date.now },
   requestedBy: { type: String, required: true },
   masterAccountId: { type: String, required: true },
+  // Kunci idempotensi dari antrean offline (work order dibuat tanpa jaringan).
+  clientRequestId: { type: String, required: false, index: true },
 });
 
 export default mongoose.models.WorkOrder || mongoose.model('WorkOrder', WorkOrderSchema)

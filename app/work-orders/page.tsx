@@ -8,8 +8,20 @@ import { useForm } from "react-hook-form";
 import Link from "next/link";
 import useFetch from "@/hooks/useFetch";
 import useAbsensiFetch from "@/hooks/useAbsensiFetch";
+import useOnlineStatus from "@/hooks/useOnlineStatus";
 import useAuth from "@/store/auth";
 import { formatDate } from "@/lib/utils";
+import {
+  bulkPutOfflineRows,
+  deleteOfflineWorkOrderRecord,
+  listOfflineRows,
+  listOfflineWorkOrders,
+} from "@/lib/offline/db";
+import {
+  queueOfflineWorkOrder,
+  registerWorkOrderBackgroundSync,
+  syncPendingWorkOrders,
+} from "@/lib/offline/work-orders";
 
 export default function WorkOrders() {
   const hasHydrated = useAuth((s) => s._hasHydrated)
@@ -27,6 +39,10 @@ export default function WorkOrders() {
   const [modalMode, setModalMode] = useState<'add' | 'edit'>('add')
   const [selectedWoId, setSelectedWoId] = useState<string | null>(null)
   const [selectedWoForPrint, setSelectedWoForPrint] = useState<any>(null)
+  const isOnline = useOnlineStatus()
+  const [pendingWorkOrders, setPendingWorkOrders] = useState<any[]>([])
+  const [syncing, setSyncing] = useState(false)
+  const autoSyncRunningRef = useRef(false)
 
   const newForm = useForm()
 
@@ -52,17 +68,130 @@ export default function WorkOrders() {
 
   useEffect(() => {
     if (hasHydrated && masterAccountId) {
-      getLogsFn.fn(`/api/web/work-orders?id=${masterAccountId}`, JSON.stringify({}), (result) => {
-        setWorkOrders(result || [])
-      })
+      if (isOnline) {
+        getLogsFn.fn(`/api/web/work-orders?id=${masterAccountId}`, JSON.stringify({}), (result) => {
+          setWorkOrders(result || [])
+        })
+      } else {
+        // Tanpa jaringan, daftar dari server tidak bisa diambil: pakai antrean
+        // lokal supaya pengguna tetap melihat work order yang belum terkirim.
+        setWorkOrders([])
+      }
 
       // Fetch employees
       getEmployeesFn.fn(`/emp/${masterAccountId}`, JSON.stringify({}), (data) => {
         const list = Array.isArray(data) ? data : (data?.data || []);
         setEmployees(list);
+        void uploadEmployeesCache(list)
       })
     }
+  }, [hasHydrated, masterAccountId, isOnline])
+
+  // Saat offline, isi dropdown pegawai dari cache IndexedDB.
+  useEffect(() => {
+    if (!hasHydrated || isOnline) return
+    void (async () => {
+      try {
+        const cached = await listOfflineRows("employees")
+        if (cached.length === 0) return
+        setEmployees(cached.map(({ _scope, _id, ...row }: any) => row))
+      } catch (e) {
+        console.error("Gagal membaca cache pegawai offline:", e)
+      }
+    })()
+  }, [hasHydrated, isOnline])
+
+  // Sinkron otomatis antrean work order: saat halaman dibuka, saat kembali
+  // online, saat jendela kembali fokus, dan saat tab terlihat lagi.
+  useEffect(() => {
+    if (!hasHydrated || !masterAccountId) return
+    void refreshPendingWorkOrders()
+
+    const runAutoSync = async () => {
+      if (autoSyncRunningRef.current || !navigator.onLine) return
+      autoSyncRunningRef.current = true
+      try {
+        const outcome = await syncPendingWorkOrders()
+        await refreshPendingWorkOrders()
+        if (outcome.syncedCount > 0) {
+          getLogsFn.fn(`/api/web/work-orders?id=${masterAccountId}`, JSON.stringify({}), (res) => {
+            setWorkOrders(res || [])
+          })
+        }
+        if (outcome.retryable || outcome.failedCount > 0) void registerWorkOrderBackgroundSync()
+      } catch (e) {
+        console.error("Auto-sync work order gagal:", e)
+      } finally {
+        autoSyncRunningRef.current = false
+      }
+    }
+
+    void runAutoSync()
+    const onOnline = () => void runAutoSync()
+    const onFocus = () => void runAutoSync()
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void runAutoSync()
+    }
+    window.addEventListener("online", onOnline)
+    window.addEventListener("focus", onFocus)
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      window.removeEventListener("online", onOnline)
+      window.removeEventListener("focus", onFocus)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
   }, [hasHydrated, masterAccountId])
+
+  async function refreshPendingWorkOrders() {
+    try {
+      setPendingWorkOrders(await listOfflineWorkOrders())
+    } catch (e) {
+      console.error("Gagal membaca antrean work order offline:", e)
+    }
+  }
+
+  async function uploadEmployeesCache(list: any[]) {
+    try {
+      await bulkPutOfflineRows(
+        "employees",
+        list.map((e) => ({ ...e, _id: e.pegawai_id || e.pegawaid_id })).filter((e) => e._id),
+      )
+    } catch (e) {
+      console.error("Gagal menyimpan cache pegawai:", e)
+    }
+  }
+
+  async function syncPendingNow() {
+    if (syncing) return
+    setSyncing(true)
+    try {
+      const outcome = await syncPendingWorkOrders()
+      await refreshPendingWorkOrders()
+      if (outcome.syncedCount > 0) {
+        getLogsFn.fn(`/api/web/work-orders?id=${masterAccountId}`, JSON.stringify({}), (res) => {
+          setWorkOrders(res || [])
+        })
+        alert(`${outcome.syncedCount} work order berhasil disinkronkan${outcome.failedCount > 0 ? `, ${outcome.failedCount} gagal` : ""}.`)
+      } else if (outcome.failedCount > 0) {
+        alert(`Gagal sinkronisasi: ${outcome.message || "server tidak merespons"}`)
+      }
+      if (outcome.retryable || outcome.failedCount > 0) void registerWorkOrderBackgroundSync()
+    } catch (e) {
+      console.error("Sinkronisasi work order gagal:", e)
+      alert("Gagal sinkronisasi work order.")
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  async function discardPendingWorkOrder(record: any) {
+    try {
+      await deleteOfflineWorkOrderRecord(record.clientRequestId)
+      await refreshPendingWorkOrders()
+    } catch (e) {
+      console.error("Gagal menghapus work order offline:", e)
+    }
+  }
 
   function openEditModal(wo: any) {
     setModalMode('edit')
@@ -100,6 +229,37 @@ export default function WorkOrders() {
   }
 
   async function submit(data: any) {
+    if (!isOnline) {
+      if (modalMode === 'edit') {
+        alert('Mengubah work order yang sudah ada butuh koneksi. Coba lagi saat online.')
+        return
+      }
+      try {
+        await queueOfflineWorkOrder({
+          taskName: data.taskName,
+          description: data.description,
+          startTime: new Date(data.startTime).toISOString(),
+          endTime: new Date(data.endTime).toISOString(),
+          assignedTo: data.employeeId,
+          email,
+          masterAccountId,
+          attachment: file ? { name: fileName || file.name, type: file.type, blob: file } : null,
+        })
+        await refreshPendingWorkOrders()
+        void registerWorkOrderBackgroundSync()
+        modalRef.current?.close()
+        newForm.reset()
+        setSelectedEmp(null)
+        setFile(null)
+        setFileName("")
+        alert('Offline: work order disimpan di perangkat dan akan dikirim otomatis saat online.')
+      } catch (e) {
+        console.error("Gagal menyimpan work order offline:", e)
+        alert('Gagal menyimpan work order offline di perangkat ini.')
+      }
+      return
+    }
+
     const formData = new FormData()
 
     formData.append("taskName", data.taskName)
@@ -167,6 +327,43 @@ export default function WorkOrders() {
               </button>
             </div>
           </div>
+
+          {(!isOnline || pendingWorkOrders.length > 0) && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-black flex flex-col gap-2">
+              <div className="flex flex-row flex-wrap items-center gap-2">
+                <span className="text-sm">
+                  {isOnline
+                    ? `${pendingWorkOrders.length} work order offline menunggu sinkron.`
+                    : `Offline — ${pendingWorkOrders.length} work order tersimpan di perangkat dan akan dikirim otomatis saat online.`}
+                </span>
+                {isOnline && pendingWorkOrders.length > 0 && (
+                  <button onClick={syncPendingNow} disabled={syncing} className="btn btn-sm ml-auto">
+                    {syncing ? "Menyinkronkan..." : "Sinkronkan sekarang"}
+                  </button>
+                )}
+              </div>
+              {pendingWorkOrders.length > 0 && (
+                <ul className="flex flex-col gap-1">
+                  {pendingWorkOrders.map((wo) => (
+                    <li key={wo.clientRequestId} className="flex flex-row flex-wrap items-center gap-2 text-sm">
+                      <span className="font-medium">{wo.taskName}</span>
+                      <span className="text-gray-600">
+                        {wo._syncAttempts ? `gagal ${wo._syncAttempts}×` : "belum terkirim"}
+                      </span>
+                      {wo._lastSyncError && <span className="text-red-800">{wo._lastSyncError}</span>}
+                      <button
+                        onClick={() => discardPendingWorkOrder(wo)}
+                        className="btn btn-xs btn-outline ml-auto"
+                        aria-label={`Hapus work order offline ${wo.taskName}`}
+                      >
+                        Hapus
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {getLogsFn.loading ? (
             <div className="flex-1 flex flex-col justify-center items-center">

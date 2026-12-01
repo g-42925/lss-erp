@@ -4,7 +4,8 @@ import withPWAInit from "@ducanh2912/next-pwa";
 const withPWA = withPWAInit({
   dest: "public",
   disable: false,
-  register: true,
+  // Registrasi SW ditangani components/PWAInstaller.tsx (satu jalur registrasi).
+  register: false,
   cacheStartUrl: true,
   dynamicStartUrl: true,
   cacheOnFrontEndNav: true,

@@ -4,8 +4,10 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import Companie from "@/models/Companie";
 import Purchase from "@/models/Purchase";
+import PoSequence from "@/models/PoSequence";
 import User from "@/models/User";
 import { getSession } from "@/lib/auth/session";
+import { nextPurchaseOrderNumber } from "@/lib/purchases/po-number";
 
 function unauthorized(message: string) {
   return NextResponse.json({
@@ -105,10 +107,16 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        // Generate PO number unik (PO - XXXXX-YYY)
-        const timestampPart = String(Date.now() + i).slice(-5);
-        const randomPart = Math.random().toString(36).substring(2, 5).toUpperCase();
-        const purchaseOrderNumber = `PO - ${timestampPart}-${randomPart}`;
+        // Nomor PO memakai urutan bulanan yang sama dengan pembuatan manual
+        // ("PO - YYMMnn") supaya hasil sinkron tidak berbeda formatnya.
+        const rawDate = item.date ? new Date(item.date) : new Date();
+        const purchaseDate = isNaN(rawDate.getTime()) ? new Date() : rawDate;
+        const purchaseOrderNumber = await nextPurchaseOrderNumber(
+          Purchase,
+          PoSequence,
+          company._id,
+          purchaseDate
+        );
 
         const createPayload: any = {
           companyId: company._id,
@@ -119,7 +127,7 @@ export async function POST(request: NextRequest) {
           status: "requested",
           editable: true,
           receivedQty: 0,
-          date: item.date ? new Date(item.date) : new Date(),
+          date: purchaseDate,
           finalPrice: resolvedFinalPrice,
           customSupplier: item.customSupplier || "",
         };
