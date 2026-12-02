@@ -5,7 +5,11 @@ import Companie from '@/models/Companie'
 import Invoice from '@/models/Invoice'
 import Order from '@/models/Order'
 import ServiceOrder from '@/models/ServiceOrder'
-import { generateInvoiceNumber } from '@/lib/invoice'
+import {
+  findInvoiceInPeriod,
+  formatInvoicePeriod,
+  generateInvoiceNumber,
+} from '@/lib/invoice'
 
 export async function POST(request: NextRequest) {
 
@@ -15,12 +19,31 @@ export async function POST(request: NextRequest) {
     const company = await Companie.findOne({
       masterAccountId: params.id
     })
+    if (!company) throw new Error("Company not found");
 
     const order = await Order.findOne({
       salesOrderNumber: params.salesOrderNumber
     })
+    if (!order) throw new Error("Order not found");
 
     const invoiceDate = params.date ? new Date(params.date) : new Date();
+
+    const conflict = await findInvoiceInPeriod({
+      companyId: company._id,
+      salesOrderNumber: order.salesOrderNumber,
+      salesOrderId: order._id,
+      date: invoiceDate,
+    });
+
+    if (conflict) {
+      return NextResponse.json({
+        noResult: true,
+        message: `Sales Order ${order.salesOrderNumber} sudah memiliki invoice pada periode ${formatInvoicePeriod(conflict.issueDate)} (${conflict.existing.invoiceNumber})`,
+        result: null,
+        error: true
+      })
+    }
+
     const invoiceNumber = await generateInvoiceNumber(
       company._id,
       company.invoiceCode,
@@ -295,7 +318,45 @@ export async function PUT(request: NextRequest) {
       delete safeParams.paymentDate // Remove so it's not saved at root level
     }
 
-    const existingInvoice = await Invoice.findOne(filter).select('void salesOrderNumber').lean() as { void?: boolean; salesOrderNumber?: string } | null
+    const existingInvoice = await Invoice.findOne(filter)
+      .select('_id void salesOrderNumber salesOrderId companyId date status')
+      .lean() as {
+        _id?: unknown
+        void?: boolean
+        salesOrderNumber?: string
+        salesOrderId?: unknown
+        companyId?: unknown
+        date?: Date
+        status?: string
+      } | null
+
+    if (
+      existingInvoice &&
+      safeParams.void !== true &&
+      (safeParams.status === 'active' || safeParams.date !== undefined)
+    ) {
+      const targetDate = safeParams.date
+        ? new Date(safeParams.date)
+        : (existingInvoice.date ? new Date(existingInvoice.date) : new Date());
+      const targetSo = so || existingInvoice.salesOrderNumber;
+
+      const conflict = await findInvoiceInPeriod({
+        companyId: existingInvoice.companyId,
+        salesOrderNumber: targetSo,
+        salesOrderId: existingInvoice.salesOrderId,
+        date: targetDate,
+        excludeInvoiceId: existingInvoice._id,
+      });
+
+      if (conflict) {
+        return NextResponse.json({
+          noResult: true,
+          message: `Sales Order ${targetSo} sudah memiliki invoice pada periode ${formatInvoicePeriod(conflict.issueDate)} (${conflict.existing.invoiceNumber})`,
+          result: null,
+          error: true
+        })
+      }
+    }
 
     const result = await Invoice.updateOne(
       filter,

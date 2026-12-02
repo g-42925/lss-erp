@@ -5,7 +5,11 @@ import Companie from "@/models/Companie";
 import Invoice from "@/models/Invoice";
 import ServiceOrder from "@/models/ServiceOrder";
 import Tax from "@/models/Tax";
-import { generateInvoiceNumber } from "@/lib/invoice";
+import {
+  findInvoiceInPeriod,
+  formatInvoicePeriod,
+  generateInvoiceNumber,
+} from "@/lib/invoice";
 
 function getPphDeduction(taxes: any[] = []) {
   return taxes.reduce(
@@ -160,6 +164,27 @@ export async function PUT(request: NextRequest) {
         });
       }
 
+      const invoiceDate = params.date
+        ? new Date(params.date)
+        : (existingInvoice.date ? new Date(existingInvoice.date) : new Date());
+
+      const conflict = await findInvoiceInPeriod({
+        companyId: company._id,
+        salesOrderNumber: so.salesOrderNumber,
+        salesOrderId: so._id,
+        date: invoiceDate,
+        excludeInvoiceId: existingInvoice._id,
+      });
+
+      if (conflict) {
+        return NextResponse.json({
+          noResult: true,
+          message: `Sales Order ${so.salesOrderNumber} sudah memiliki invoice pada periode ${formatInvoicePeriod(conflict.issueDate)} (${conflict.existing.invoiceNumber})`,
+          result: null,
+          error: true
+        });
+      }
+
       await ServiceOrder.updateOne(
         { _id: so._id },
         {
@@ -169,11 +194,11 @@ export async function PUT(request: NextRequest) {
         }
       );
 
-      if (existingInvoice.invoiceNumber === "xxx" || !existingInvoice.invoiceNumber) {
-        const invoiceDate = params.date
-          ? new Date(params.date)
-          : (existingInvoice.date ? new Date(existingInvoice.date) : new Date());
+      if (params.date) {
+        existingInvoice.date = invoiceDate;
+      }
 
+      if (existingInvoice.invoiceNumber === "xxx" || !existingInvoice.invoiceNumber) {
         existingInvoice.invoiceNumber = await generateInvoiceNumber(
           company._id,
           company.invoiceCode,
@@ -219,6 +244,22 @@ export async function PUT(request: NextRequest) {
     }
 
     const invoiceDate = params.date ? new Date(params.date) : new Date();
+
+    const conflict = await findInvoiceInPeriod({
+      companyId: company._id,
+      salesOrderNumber: so.salesOrderNumber,
+      salesOrderId: so._id,
+      date: invoiceDate,
+    });
+
+    if (conflict) {
+      return NextResponse.json({
+        noResult: true,
+        message: `Sales Order ${so.salesOrderNumber} sudah memiliki invoice pada periode ${formatInvoicePeriod(conflict.issueDate)} (${conflict.existing.invoiceNumber})`,
+        result: null,
+        error: true
+      });
+    }
 
     const invoiceNumber = await generateInvoiceNumber(
       company._id,
