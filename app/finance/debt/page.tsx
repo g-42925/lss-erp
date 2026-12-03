@@ -1008,7 +1008,7 @@ export default function Debt() {
       const name = d.product?.productName || d.product?.name || d.invItem?.name
       return (
         <span>
-          {isAsset ? `[Asset] ${name}` : name}
+          {isAsset ? `${name}` : name}
           {d.quantity != null && (
             <span className="text-gray-400 ml-1">×{d.quantity}</span>
           )}
@@ -1028,7 +1028,7 @@ export default function Debt() {
         const name = it.product?.productName || it.product?.name || '-'
         return (
           <span>
-            {isAsset ? `[Asset] ${name}` : name}
+            {isAsset ? `${name}` : name}
             {it.quantity != null && (
               <span className="text-gray-400 ml-1">×{it.quantity}</span>
             )}
@@ -1051,7 +1051,7 @@ export default function Debt() {
               const name = it.product?.productName || it.product?.name || '-'
               return (
                 <li key={idx} className="text-xs text-gray-700 whitespace-nowrap">
-                  {idx + 1}. {isAsset ? `[Asset] ${name}` : name}
+                  {idx + 1}. {isAsset ? `${name}` : name}
                   {it.quantity != null && (
                     <span className="text-gray-400 ml-1"><span className="font-bold">×{it.quantity}</span></span>
                   )}
