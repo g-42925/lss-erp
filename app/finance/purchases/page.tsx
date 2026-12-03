@@ -437,9 +437,7 @@ export default function PurchasesApproval() {
                     <th>Product</th>
                     <th>Quantity</th>
                     <th>Price</th>
-                    <th>Pay Amount</th>
                     <th>Supplier/Vendor</th>
-                    <th>Received</th>
                     <th>Status</th>
                     {filterType !== "service" && <th>Approval</th>}
                     {filterType !== "service" && <th>Voidment</th>}
@@ -569,15 +567,7 @@ export default function PurchasesApproval() {
                           </div>
                         </td>
 
-                        <td>{purchase.payAmount}</td>
                         <td>{suppName}</td>
-
-                        {/* Received */}
-                        <td>
-                          {filterType === "service"
-                            ? "-"
-                            : `${purchase.receivedQty || 0} (${unit || "-"})`}
-                        </td>
 
                         <td>{purchase.status}</td>
 

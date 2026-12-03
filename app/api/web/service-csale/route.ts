@@ -122,7 +122,8 @@ async function createInvoice({
   const invoiceNumber = await generateInvoiceNumber(
     company._id,
     company.invoiceCode,
-    invoiceDate
+    invoiceDate,
+    "service"
   );
 
   return Invoice.create({
@@ -1142,7 +1143,8 @@ export async function PUT(
         invoice.invoiceNumber = await generateInvoiceNumber(
           company._id,
           company.invoiceCode,
-          invoiceDate
+          invoiceDate,
+          "service"
         );
       }
 

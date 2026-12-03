@@ -145,43 +145,111 @@ export default function Invoices() {
     console.log(file)
   }
 
-  function countDiscount(invoice: any) {
-    if (!invoice) return 0
-    const { cart, discountType, discountValue } = invoice.order
+  function getInvoiceProduct(cartItem: any, fallbackProduct?: any) {
+    return (
+      products.find((p: any) => p._id?.toString() === cartItem?.productId?.toString()) ||
+      fallbackProduct
+    )
+  }
 
-    // Use the stored subTotal from cart (already adjusted for unavailable items)
-    const adjustedSubtotal = cart.reduce((sum: number, c: any) => sum + (c.subTotal || 0), 0)
+  function getInvoiceItemAmount(cartItem: any, product?: any): number {
+    if (cartItem?.payAmount !== undefined && cartItem?.payAmount !== null) {
+      return Number(cartItem.payAmount) || 0
+    }
+    if (cartItem?.subTotal !== undefined && cartItem?.subTotal !== null) {
+      return Number(cartItem.subTotal) || 0
+    }
+    const unitPrice = product?.conversionValue && Number(product.conversionValue) > 0
+      ? Number(product.smallestUnitPrice || (Number(product.sellingPrice) / Number(product.conversionValue))) || 0
+      : Number(product?.sellingPrice) || 0
+    return (Number(cartItem?.qty) || 0) * unitPrice
+  }
+
+  function getInvoiceItemUnitPrice(cartItem: any, product?: any): number {
+    const qty = Number(cartItem?.qty) || 0
+    if (cartItem?.payAmount !== undefined && cartItem?.payAmount !== null) {
+      return qty > 0 ? Math.round((Number(cartItem.payAmount) || 0) / qty) : (Number(cartItem.payAmount) || 0)
+    }
+    if (cartItem?.subTotal !== undefined && cartItem?.subTotal !== null) {
+      return qty > 0 ? Math.round((Number(cartItem.subTotal) || 0) / qty) : (Number(cartItem.subTotal) || 0)
+    }
+    if (product?.conversionValue && Number(product.conversionValue) > 0) {
+      return Number(product.smallestUnitPrice || (Number(product.sellingPrice) / Number(product.conversionValue))) || 0
+    }
+    return Number(product?.sellingPrice) || 0
+  }
+
+  function getInvoiceSubtotal(invoice: any): number {
+    const cart = invoice?.order?.cart || []
+    return Math.round(
+      cart.reduce((sum: number, c: any) => {
+        const prod = getInvoiceProduct(c, invoice?.product)
+        return sum + getInvoiceItemAmount(c, prod)
+      }, 0)
+    )
+  }
+
+  function countDiscount(invoice: any) {
+    if (!invoice?.order) return 0
+    const { discountType, discountValue } = invoice.order
+    const adjustedSubtotal = getInvoiceSubtotal(invoice)
 
     if (discountType === "percent") {
-      return adjustedSubtotal * (discountValue / 100)
+      return Number(discountValue) > 100
+        ? Number(discountValue) || 0
+        : Math.round(adjustedSubtotal * ((Number(discountValue) || 0) / 100))
     }
     if (discountType === "fixed") {
-      return discountValue || 0
+      return Number(discountValue) || 0
     }
     return 0
   }
 
+  function getInvoiceTaxes(invoice: any): { taxName: string; taxAmount: number }[] {
+    if (!invoice?.order) return []
+
+    if (Array.isArray(invoice.order.taxes) && invoice.order.taxes.length > 0) {
+      return invoice.order.taxes.map((t: any) => ({
+        taxName: t.taxName || 'Tax',
+        taxAmount: Number(t.taxValue) || 0,
+      }))
+    }
+
+    const cartTaxMap: Record<string, number> = {}
+    for (const c of (invoice.order.cart || [])) {
+      for (const t of (c.taxes || [])) {
+        if (!t.taxName) continue
+        cartTaxMap[t.taxName] = (cartTaxMap[t.taxName] || 0) + (Number(t.taxAmount) || 0)
+      }
+    }
+    const cartTaxEntries = Object.entries(cartTaxMap)
+    if (cartTaxEntries.length > 0) {
+      return cartTaxEntries.map(([taxName, taxAmount]) => ({
+        taxName,
+        taxAmount: Math.round(taxAmount),
+      }))
+    }
+
+    const { applicableTax, sellingPriceTaxType } = invoice?.product ?? {}
+    if (applicableTax && sellingPriceTaxType === 'exclusive') {
+      const subtotal = getInvoiceSubtotal(invoice)
+      const disc = countDiscount(invoice)
+      const taxableBase = Math.max(0, subtotal - disc)
+      return (getTaxesFn.result ?? [])
+        .filter((tax: any) => new RegExp(applicableTax, 'i').test(tax.name))
+        .map((tax: any) => ({
+          taxName: tax.name,
+          taxAmount: Math.round(taxableBase * ((Number(tax.value) || 0) / 100)),
+        }))
+    }
+
+    return []
+  }
+
   function countTotal(invoice: any, discount: any) {
-    let total = 0
-    const taxes: { name: string, value: number }[] = []
-      ; (getTaxesFn.result ?? []).map((tax: any, idx: number) => {
-        const { applicableTax, sellingPrice, sellingPriceTaxType } = invoice?.product ?? {};
-        if (!new RegExp(applicableTax, 'i').test(tax.name)) return null
-        if (sellingPriceTaxType !== 'exclusive') return null;
-        if (new RegExp(applicableTax, 'i').test(tax.name) && sellingPriceTaxType === 'exclusive') {
-          taxes.push(tax)
-        }
-        total += (invoice?.order?.cart ?? []).map((c: any) => {
-          return c.qty * sellingPrice
-        })
-          .reduce((a: number, b: number) => a + b, 0)
-      })
-
-    const txs = taxes.map(t => {
-      return (total - discount) * (t.value / 100)
-    }).reduce((a: number, b: number) => a + b, 0)
-
-    return (total - discount) + txs
+    const subtotal = getInvoiceSubtotal(invoice)
+    const taxSum = getInvoiceTaxes(invoice).reduce((sum, t) => sum + t.taxAmount, 0)
+    return Math.max(0, subtotal - (Number(discount) || 0) + taxSum)
   }
 
   function whatTax(taxName: string) {
@@ -318,8 +386,8 @@ export default function Invoices() {
                                   <td>{s.salesOrderNumber}</td>
                                   <td>{s.order?.customCustomer ? s.order.customCustomer.name : s.order?.customer?.bussinessName}</td>
                                   <td>{s.variousItem ? s.product : s.product?.productName}</td>
-                                  <td>{s.order?.total}</td>
-                                  <td>{s.payAmount}</td>
+                                  <td>{Number(s.order?.total || 0).toLocaleString('id-ID')}</td>
+                                  <td>{Number(s.payAmount || 0).toLocaleString('id-ID')}</td>
                                   <td>
                                     <span className={`badge badge-sm ${s.paid ? 'badge-success' : 'badge-warning'}`}>
                                       {s.paid ? 'paid' : 'unpaid'}
@@ -469,14 +537,16 @@ export default function Invoices() {
                       <tbody className="border-gray-200">
                         {chunk.map((cartItem: any, idx: number) => {
                           const index = chunkIdx * 5 + idx + 1;
-                          const matchedProduct = products.find(p => p._id?.toString() === cartItem.productId?.toString());
+                          const matchedProduct = getInvoiceProduct(cartItem, selectedInvoice?.product);
+                          const itemPrice = getInvoiceItemUnitPrice(cartItem, matchedProduct);
+                          const itemAmount = getInvoiceItemAmount(cartItem, matchedProduct);
                           return (
                             <tr key={idx}>
                               <td className="py-[5px] text-sm text-gray-800">{index}</td>
-                              <td className="py-[5px] text-sm text-gray-800">{matchedProduct?.productName}</td>
-                              <td className="py-[5px] text-sm text-gray-800 text-right">{Number(matchedProduct?.sellingPrice)?.toLocaleString('id-ID')}</td>
-                              <td className="py-[5px] text-sm text-gray-800 text-right">{`${cartItem.qty} ${matchedProduct?.conversionRatioY}`}</td>
-                              <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{Number(cartItem.qty * (matchedProduct?.sellingPrice || 0))?.toLocaleString('id-ID')}</td>
+                              <td className="py-[5px] text-sm text-gray-800">{matchedProduct?.productName || '-'}</td>
+                              <td className="py-[5px] text-sm text-gray-800 text-right">{itemPrice.toLocaleString('id-ID')}</td>
+                              <td className="py-[5px] text-sm text-gray-800 text-right">{`${cartItem.qty}${matchedProduct?.conversionRatioY ? ` ${matchedProduct.conversionRatioY}` : ''}`}</td>
+                              <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{itemAmount.toLocaleString('id-ID')}</td>
                             </tr>
                           );
                         })}
@@ -497,13 +567,21 @@ export default function Invoices() {
                   </tr>
                 </thead>
                 <tbody className="border-gray-200">
-                  <tr key={"single"}>
-                    <td className="py-[5px] text-sm text-gray-800">1</td>
-                    <td className="py-[5px] text-sm text-gray-800">{selectedInvoice?.product?.productName}</td>
-                    <td className="py-[5px] text-sm text-gray-800 text-right">{Number(selectedInvoice?.product?.sellingPrice)?.toLocaleString('id-ID')}</td>
-                    <td className="py-[5px] text-sm text-gray-800 text-right">{`${selectedInvoice?.order?.cart[0]?.qty} ${selectedInvoice?.product?.conversionRatioY}`}</td>
-                    <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{Number(selectedInvoice?.order?.cart[0]?.qty * selectedInvoice?.product?.sellingPrice).toLocaleString('id-ID')}</td>
-                  </tr>
+                  {(() => {
+                    const firstItem = selectedInvoice?.order?.cart?.[0];
+                    const firstProd = getInvoiceProduct(firstItem, selectedInvoice?.product);
+                    const itemPrice = getInvoiceItemUnitPrice(firstItem, firstProd);
+                    const itemAmount = getInvoiceItemAmount(firstItem, firstProd);
+                    return (
+                      <tr key={"single"}>
+                        <td className="py-[5px] text-sm text-gray-800">1</td>
+                        <td className="py-[5px] text-sm text-gray-800">{firstProd?.productName || '-'}</td>
+                        <td className="py-[5px] text-sm text-gray-800 text-right">{itemPrice.toLocaleString('id-ID')}</td>
+                        <td className="py-[5px] text-sm text-gray-800 text-right">{`${firstItem?.qty ?? 0}${firstProd?.conversionRatioY ? ` ${firstProd.conversionRatioY}` : ''}`}</td>
+                        <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{itemAmount.toLocaleString('id-ID')}</td>
+                      </tr>
+                    );
+                  })()}
                 </tbody>
               </table>
             )}
@@ -525,39 +603,21 @@ export default function Invoices() {
               <div className="ml-auto w-1/2 flex flex-col justify-between py-2 border-b print:border-gray-200">
                 <div className="flex flex-row">
                   <span className="text-gray-700 text-sm">Subtotal</span>
-                  {selectedInvoice?.order?.cart?.length === 1 ? (
-                    <span className="text-gray-800 ml-auto text-sm">{Number(selectedInvoice?.order?.cart[0]?.qty * selectedInvoice?.product?.sellingPrice).toLocaleString('id-ID')}</span>
-                  ) : (
-                    <span className="text-gray-800 ml-auto text-sm">{Number(selectedInvoice?.order?.cart?.map((c: any) => c.subTotal).reduce((sum: number, current: number) => sum + current, 0)).toLocaleString('id-ID')}</span>
-                  )}
+                  <span className="text-gray-800 ml-auto text-sm">{getInvoiceSubtotal(selectedInvoice).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex flex-row">
                   <span className="text-gray-700 text-sm">Discount</span>
-                  <span className="text-gray-800 ml-auto text-sm">{Number(countDiscount(selectedInvoice))?.toLocaleString('id-ID')}</span>
+                  <span className="text-gray-800 ml-auto text-sm">{Number(countDiscount(selectedInvoice)).toLocaleString('id-ID')}</span>
                 </div>
-                {getTaxesFn.result && getTaxesFn.result.length > 0
-                  ? getTaxesFn.result?.map((tax: any, idx: number) => {
-                    const { applicableTax, sellingPrice, sellingPriceTaxType } = selectedInvoice?.product ?? {};
-                    if (!new RegExp(applicableTax, 'i').test(tax.name)) return null
-                    if (sellingPriceTaxType !== 'exclusive') return null;
-                    const total = selectedInvoice?.order?.cart?.map((c: any) => {
-                      return c.qty * sellingPrice
-                    })
-                      .reduce((a: number, b: number) => a + b, 0)
-                    return (
-                      <div key={idx} className="flex flex-row">
-                        <span className="text-gray-700 text-sm">{tax.name}</span>
-                        <span className="text-gray-800 ml-auto text-sm">{Number((total - countDiscount(selectedInvoice)) * (tax.value / 100)).toLocaleString('id-ID')}</span>
-                      </div>
-                    )
-                  })
-                  : (
-                    <></>
-                  )
-                }
+                {getInvoiceTaxes(selectedInvoice).map((t, idx) => (
+                  <div key={idx} className="flex flex-row">
+                    <span className="text-gray-700 text-sm">{t.taxName}</span>
+                    <span className="text-gray-800 ml-auto text-sm">{t.taxAmount.toLocaleString('id-ID')}</span>
+                  </div>
+                ))}
                 <div className="flex flex-row font-bold">
                   <span className="text-gray-700 text-sm">Total</span>
-                  <span className="text-gray-800 ml-auto text-sm">{Number(countTotal(selectedInvoice, countDiscount(selectedInvoice)))?.toLocaleString('id-ID')}</span>
+                  <span className="text-gray-800 ml-auto text-sm">{Number(countTotal(selectedInvoice, countDiscount(selectedInvoice))).toLocaleString('id-ID')}</span>
                 </div>
               </div>
             </div>
@@ -654,14 +714,16 @@ export default function Invoices() {
                       <tbody>
                         {chunk.map((cartItem: any, idx: number) => {
                           const index = chunkIdx * 5 + idx + 1;
-                          const mp = products.find((p: any) => p._id?.toString() === cartItem.productId?.toString());
+                          const mp = getInvoiceProduct(cartItem, selectedInvoice?.product);
+                          const itemPrice = getInvoiceItemUnitPrice(cartItem, mp);
+                          const itemAmount = getInvoiceItemAmount(cartItem, mp);
                           return (
                             <tr key={idx}>
                               <td className="py-[5px] text-sm text-gray-800">{index}</td>
-                              <td className="py-[5px] text-sm text-gray-800">{mp?.productName}</td>
-                              <td className="py-[5px] text-sm text-gray-800 text-right">{Number(mp?.sellingPrice)?.toLocaleString('id-ID')}</td>
-                              <td className="py-[5px] text-sm text-gray-800 text-right">{`${cartItem.qty} ${mp?.conversionRatioY}`}</td>
-                              <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{Number(cartItem.qty * (mp?.sellingPrice || 0))?.toLocaleString('id-ID')}</td>
+                              <td className="py-[5px] text-sm text-gray-800">{mp?.productName || '-'}</td>
+                              <td className="py-[5px] text-sm text-gray-800 text-right">{itemPrice.toLocaleString('id-ID')}</td>
+                              <td className="py-[5px] text-sm text-gray-800 text-right">{`${cartItem.qty}${mp?.conversionRatioY ? ` ${mp.conversionRatioY}` : ''}`}</td>
+                              <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{itemAmount.toLocaleString('id-ID')}</td>
                             </tr>
                           );
                         })}
@@ -682,13 +744,21 @@ export default function Invoices() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td className="py-[5px] text-sm text-gray-800">1</td>
-                    <td className="py-[5px] text-sm text-gray-800">{selectedInvoice?.product?.productName}</td>
-                    <td className="py-[5px] text-sm text-gray-800 text-right">{Number(selectedInvoice?.product?.sellingPrice)?.toLocaleString('id-ID')}</td>
-                    <td className="py-[5px] text-sm text-gray-800 text-right">{`${selectedInvoice?.order?.cart[0]?.qty} ${selectedInvoice?.product?.conversionRatioY}`}</td>
-                    <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{Number(selectedInvoice?.order?.cart[0]?.qty * selectedInvoice?.product?.sellingPrice).toLocaleString('id-ID')}</td>
-                  </tr>
+                  {(() => {
+                    const firstItem = selectedInvoice?.order?.cart?.[0];
+                    const firstProd = getInvoiceProduct(firstItem, selectedInvoice?.product);
+                    const itemPrice = getInvoiceItemUnitPrice(firstItem, firstProd);
+                    const itemAmount = getInvoiceItemAmount(firstItem, firstProd);
+                    return (
+                      <tr>
+                        <td className="py-[5px] text-sm text-gray-800">1</td>
+                        <td className="py-[5px] text-sm text-gray-800">{firstProd?.productName || '-'}</td>
+                        <td className="py-[5px] text-sm text-gray-800 text-right">{itemPrice.toLocaleString('id-ID')}</td>
+                        <td className="py-[5px] text-sm text-gray-800 text-right">{`${firstItem?.qty ?? 0}${firstProd?.conversionRatioY ? ` ${firstProd.conversionRatioY}` : ''}`}</td>
+                        <td className="py-[5px] text-sm text-gray-800 text-right font-medium">{itemAmount.toLocaleString('id-ID')}</td>
+                      </tr>
+                    );
+                  })()}
                 </tbody>
               </table>
             )}
@@ -705,41 +775,28 @@ export default function Invoices() {
               <div className="w-1/2 flex flex-col border-b border-gray-200 py-2">
                 <div className="flex flex-row">
                   <span className="text-gray-700 text-sm">Subtotal</span>
-                  {selectedInvoice?.order?.cart?.length === 1 ? (
-                    <span className="text-gray-800 ml-auto text-sm">{Number(selectedInvoice?.order?.cart[0]?.qty * selectedInvoice?.product?.sellingPrice).toLocaleString('id-ID')}</span>
-                  ) : (
-                    <span className="text-gray-800 ml-auto text-sm">{Number(selectedInvoice?.order?.cart?.map((c: any) => c.subTotal).reduce((sum: number, current: number) => sum + current, 0)).toLocaleString('id-ID')}</span>
-                  )}
+                  <span className="text-gray-800 ml-auto text-sm">{getInvoiceSubtotal(selectedInvoice).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex flex-row">
                   <span className="text-gray-700 text-sm">Discount</span>
-                  <span className="text-gray-800 ml-auto text-sm">{Number(countDiscount(selectedInvoice))?.toLocaleString('id-ID')}</span>
+                  <span className="text-gray-800 ml-auto text-sm">{Number(countDiscount(selectedInvoice)).toLocaleString('id-ID')}</span>
                 </div>
-                {
-                  getTaxesFn.result && getTaxesFn.result.length > 0 ? getTaxesFn.result?.map((tax: any, idx: number) => {
-                    const { applicableTax, sellingPrice, sellingPriceTaxType } = selectedInvoice?.product ?? {};
-                    if (!new RegExp(applicableTax, 'i').test(tax.name)) return null
-                    if (sellingPriceTaxType !== 'exclusive') return null;
-                    const total = selectedInvoice?.order?.cart?.map((c: any) => {
-                      return c.qty * sellingPrice
-                    })
-                      .reduce((a: number, b: number) => a + b, 0)
-                    return (
-                      <div key={idx} className="flex flex-row">
-                        <span className="text-gray-700 text-sm">{tax.name}</span>
-                        <span className="text-gray-800 ml-auto text-sm">{Number((total - countDiscount(selectedInvoice)) * (tax.value / 100)).toLocaleString('id-ID')}</span>
-                      </div>
-                    )
-                  })
-                    :
-                    (
-                      <></>
-                    )
-                }
+                {getInvoiceTaxes(selectedInvoice).map((t, idx) => (
+                  <div key={idx} className="flex flex-row">
+                    <span className="text-gray-700 text-sm">{t.taxName}</span>
+                    <span className="text-gray-800 ml-auto text-sm">{t.taxAmount.toLocaleString('id-ID')}</span>
+                  </div>
+                ))}
                 <div className="flex flex-row font-bold">
                   <span className="text-gray-700 text-sm">Total</span>
-                  <span className="text-gray-800 ml-auto text-sm">{Number(countTotal(selectedInvoice, countDiscount(selectedInvoice)))?.toLocaleString('id-ID')}</span>
+                  <span className="text-gray-800 ml-auto text-sm">{Number(countTotal(selectedInvoice, countDiscount(selectedInvoice))).toLocaleString('id-ID')}</span>
                 </div>
+                {Number(selectedInvoice?.payAmount || 0) > 0 && (
+                  <div className="flex flex-row text-sm text-gray-700 pt-1">
+                    <span>Dibayar</span>
+                    <span className="ml-auto font-medium">{Number(selectedInvoice.payAmount).toLocaleString('id-ID')}</span>
+                  </div>
+                )}
               </div>
             </div>
 

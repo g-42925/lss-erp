@@ -222,7 +222,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               links={[
                 "/inventory/exit", "/warehouse/adjust", "/warehouse/availability",
                 "/warehouse/movement", "/warehouse/log", "/warehouse/new",
-                "/warehouse/receiving", "/warehouse/rlog", "/warehouse/qc", "/warehouse/alerts"
+                "/warehouse/receiving", "/warehouse/rlog", "/warehouse/alerts"
               ]}
             >
               <SidebarItem href="/inventory/exit">Exit</SidebarItem>
@@ -231,7 +231,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               <SidebarItem href="/warehouse/movement">Shipping</SidebarItem>
               <SidebarItem href="/warehouse/new">New</SidebarItem>
               <SidebarItem href="/warehouse/receiving">Receiving</SidebarItem>
-              <SidebarItem href="/warehouse/qc">Quality Check</SidebarItem>
               <SidebarItem href="/warehouse/alerts">Stock Alerts</SidebarItem>
             </ParentMenu>
 

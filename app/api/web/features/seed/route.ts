@@ -25,7 +25,6 @@ const allFeatures = [
   { group: "Warehouse", name: "New", link: "/warehouse/new" },
   { group: "Warehouse", name: "Receiving", link: "/warehouse/receiving" },
   { group: "Warehouse", name: "Receiving Log", link: "/warehouse/rlog" },
-  { group: "Warehouse", name: "Quality Check", link: "/warehouse/qc" },
   { group: "Warehouse", name: "Stock Alerts", link: "/warehouse/alerts" },
   // Inventory
   { group: "Inventory", name: "Items", link: "/inventory/items" },

@@ -136,8 +136,8 @@ body {
   }
 }
 
-/* Ensure all inputs in forms are full width */
-.modal-box input,
+/* Ensure all text/select/textarea inputs in forms are full width */
+.modal-box input:not([type="checkbox"]):not([type="radio"]),
 .modal-box select,
 .modal-box textarea {
   width: 100%;

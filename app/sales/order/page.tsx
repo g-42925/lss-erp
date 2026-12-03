@@ -98,30 +98,61 @@ function OrderContent() {
 
 
 
+  function getCartItemId(c: any): string {
+    return c.productId || c.product?.split('/')[0] || ''
+  }
+
+  function getCartItemName(c: any): string {
+    if (c.productName) return c.productName
+    const pid = getCartItemId(c)
+    if (pid) {
+      const p = getProductsFn?.result?.find((prod: any) => prod._id === pid)
+      if (p?.productName) return p.productName
+    }
+    return c.product?.split('/')[1] || 'Unknown Product'
+  }
+
+  function getCartItemUnitPrice(c: any): number {
+    if (c.unitPrice !== undefined) return Number(c.unitPrice) || 0
+    const pid = getCartItemId(c)
+    if (pid) {
+      const p = getProductsFn?.result?.find((prod: any) => prod._id === pid)
+      if (p) {
+        return Number((p.conversionValue && Number(p.conversionValue) > 0) ? (p.smallestUnitPrice || (Number(p.sellingPrice) / Number(p.conversionValue))) : p.sellingPrice) || 0
+      }
+    }
+    return Number(c.product?.split('/')[3]) || 0
+  }
+
+  function getCartItemGross(c: any): number {
+    if (c.hasCustomPayAmount) return Number(c.payAmount) || 0
+    const price = getCartItemUnitPrice(c)
+    const qty = Number(c.qty) || 0
+    return price * qty
+  }
+
+  function getCartItemNet(c: any): number {
+    const gross = getCartItemGross(c)
+    if (c.hasCustomPayAmount) return gross
+    const qty = Number(c.qty) || 0
+    if (c.discountType === 'percent') {
+      const _discount = Number(c.discountValue) || 0
+      return Math.max(0, gross - ((_discount / 100) * gross))
+    }
+    if (c.discountType === 'fixed') {
+      const _discount = (Number(c.discountValue) || 0) * qty
+      return Math.max(0, gross - _discount)
+    }
+    return gross
+  }
+
   const orderTaxesSummary = useMemo(() => {
     const summary: Record<string, number> = {};
 
-    const subtotals = cart.map((c) => {
-      if (c.discountType === 'percent') {
-        const price = parseInt(c.product.split('/')[3])
-        const qty = parseInt(c.qty)
-        const _discount = parseInt(c.discountValue)
-        return (price * qty) - ((_discount / 100) * (price * qty))
-      }
-
-      if (c.discountType === 'fixed') {
-        const qty = parseInt(c.qty)
-        const price = parseInt(c.product.split('/')[3])
-        const _discount = parseInt(c.discountValue) * qty
-        return (price * qty) - _discount
-      }
-      // 'none' or any unrecognized type: full price, no discount
-      const price = parseInt(c.product.split('/')[3])
-      const qty = parseInt(c.qty)
-      return price * qty
-    })
+    const subtotals = cart.map((c) => getCartItemNet(c))
 
     const totalSubtotal = subtotals.reduce((a, b) => a + b, 0)
+    const discountNum = parseFloat(discount) || 0
 
     cart.forEach((c, idx) => {
       if (!c.taxes || c.taxes.length === 0) return;
@@ -131,25 +162,27 @@ function OrderContent() {
 
       if (cart.length === 1) {
         if (discount.includes("%")) {
-          taxableAmount = totalSubtotal - (totalSubtotal * (parseInt(discount) / 100));
+          taxableAmount = totalSubtotal - (totalSubtotal * (discountNum / 100));
         }
         else {
-          taxableAmount = totalSubtotal - parseInt(discount);
+          taxableAmount = totalSubtotal - discountNum;
         }
       }
       else {
         if (discount.includes("%")) {
-          taxableAmount = cSubtotal - (cSubtotal * (parseInt(discount) / 100));
+          taxableAmount = cSubtotal - (cSubtotal * (discountNum / 100));
         }
         else {
           let proportion = 0;
           if (totalSubtotal !== 0) {
             proportion = cSubtotal / totalSubtotal;
           }
-          const proportionValue = parseInt(discount) * proportion;
+          const proportionValue = discountNum * proportion;
           taxableAmount = cSubtotal - proportionValue;
         }
       }
+
+      taxableAmount = Math.max(0, taxableAmount);
 
       c.taxes.forEach((t: any) => {
         const taxAmt = taxableAmount * (t.taxValue / 100);
@@ -168,17 +201,69 @@ function OrderContent() {
   const _total = useMemo(() => {
     const subTotal = getSubTotal(cart)
     const totalDiscount = getTotalDiscount(cart, discount)
-    return subTotal - totalDiscount + tax
-  }, [discount, cart])
+    return Math.max(0, subTotal - totalDiscount + tax)
+  }, [discount, cart, tax])
 
   const total = useMemo(() => {
     const subTotal = getSubTotal(cart)
     const totalDiscount = getTotalDiscount(cart, discount)
-    return subTotal - totalDiscount + tax
-  }, [tax])
+    return Math.max(0, subTotal - totalDiscount + tax)
+  }, [discount, cart, tax])
 
   const payAmount = useMemo(() => tax > 0 ? total : _total
     , [total, _total])
+
+  const hasAnyCustomPayAmount = useMemo(() => cart.some((c) => c.hasCustomPayAmount), [cart])
+
+  const computedPayAmount = useMemo(() => {
+    if (!hasAnyCustomPayAmount) return 0
+
+    const subtotals = cart.map((c) => {
+      const price = getCartItemUnitPrice(c)
+      const qty = Number(c.qty) || 0
+      if (c.discountType === 'percent') {
+        const _discount = Number(c.discountValue) || 0
+        return (price * qty) - ((_discount / 100) * (price * qty))
+      }
+      if (c.discountType === 'fixed') {
+        const _discount = (Number(c.discountValue) || 0) * qty
+        return (price * qty) - _discount
+      }
+      return price * qty
+    })
+
+    const totalSubtotal = subtotals.reduce((a, b) => a + b, 0)
+    const discountNum = parseFloat(discount) || 0
+
+    return Math.round(
+      cart.reduce((sum, c, idx) => {
+        if (c.hasCustomPayAmount) {
+          return sum + (Number(c.payAmount) || 0)
+        }
+        if (debt === 'yes') {
+          return sum
+        }
+        const cSubtotal = subtotals[idx]
+        let afterOrderDiscount = cSubtotal
+        if (cart.length === 1) {
+          afterOrderDiscount = discount.includes('%')
+            ? totalSubtotal - (totalSubtotal * (discountNum / 100))
+            : totalSubtotal - discountNum
+        } else if (discount.includes('%')) {
+          afterOrderDiscount = cSubtotal - (cSubtotal * (discountNum / 100))
+        } else {
+          const proportion = totalSubtotal !== 0 ? cSubtotal / totalSubtotal : 0
+          afterOrderDiscount = cSubtotal - (discountNum * proportion)
+        }
+        afterOrderDiscount = Math.max(0, afterOrderDiscount)
+        const itemTax = (c.taxes || []).reduce(
+          (tSum: number, t: any) => tSum + Math.round(afterOrderDiscount * (t.taxValue / 100)),
+          0
+        )
+        return sum + afterOrderDiscount + itemTax
+      }, 0)
+    )
+  }, [cart, discount, debt, hasAnyCustomPayAmount])
 
 
   const getCustomersFn = useFetch<any, any>({
@@ -545,6 +630,24 @@ function OrderContent() {
     return getProductsFn?.result?.find((p: any) => p._id === pid)
   }, [watchProduct, getProductsFn?.result])
 
+  const selectedProductAvgCost = useMemo(() => {
+    if (!selectedProductObj) return 0
+    const totalQty = (selectedProductObj.remain || 0) + (selectedProductObj.allocated || 0)
+    if (totalQty > 0 && selectedProductObj.stockValue) {
+      return Math.round(selectedProductObj.stockValue / totalQty)
+    }
+    return Math.round(selectedProductObj.unitCostStock || 0)
+  }, [selectedProductObj])
+
+  useEffect(() => {
+    if (selectedProductObj?.isUncertainCost) {
+      newOrderForm.setValue('overrideUnitCost', selectedProductAvgCost > 0 ? String(selectedProductAvgCost) : '')
+    } else {
+      newOrderForm.setValue('overrideUnitCost', '')
+    }
+    newOrderForm.setValue('itemPayAmount', '')
+  }, [selectedProductObj, selectedProductAvgCost])
+
   const getTaxesFn = useFetch<any[], any>({
     url: '',
     method: 'GET',
@@ -651,15 +754,30 @@ function OrderContent() {
   }
 
   async function addToCart(data: any) {
-    const [_id, name, limit, price, discountType, discountValue, applicableTax, sPTT] = data.product.split('/')
+    const _id = String(data.product || '').split('/')[0]
+    const prodObj = getProductsFn?.result?.find((p: any) => p._id === _id)
+    if (!prodObj) {
+      alert('Produk tidak ditemukan. Silakan pilih produk yang valid.')
+      return
+    }
 
-    const tax = getTaxesFn?.result?.find((t: any) => new RegExp(applicableTax, 'i').test(t.name));
+    const name = prodObj.productName
+    const limit = directSellMode ? (prodObj.remain ?? 0) : (prodObj.allocated ?? 0)
+    const unitPrice = Number((prodObj.conversionValue && Number(prodObj.conversionValue) > 0)
+      ? (prodObj.smallestUnitPrice || (Number(prodObj.sellingPrice) / Number(prodObj.conversionValue)))
+      : prodObj.sellingPrice) || 0
+    const discountType = prodObj.discountType || 'none'
+    const discountValue = Number(prodObj.discountValue) || 0
+    const applicableTax = prodObj.applicableTax
+    const sPTT = prodObj.sellingPriceTaxType
 
-    console.log({ sPTT })
+    const tax = applicableTax
+      ? getTaxesFn?.result?.find((t: any) => new RegExp(applicableTax, 'i').test(t.name))
+      : undefined;
 
     const taxes = []
 
-    if (sPTT === "exclusive") {
+    if (sPTT === "exclusive" && tax) {
       taxes.push(
         ...[tax].map((t: any) => {
           return {
@@ -670,31 +788,69 @@ function OrderContent() {
       )
     }
 
-    const item = {
-      product: data.product,
-      qty: parseInt(data.qty),
-      batches: data.batches,
-      price: parseInt(data.qty) * parseInt(price),
-      discountType: discountType,
-      discountValue: parseInt(discountValue),
-      taxes: taxes,
-      debt: data.debt,
-      warehouseId: data.warehouseId
+    const prodTotalQty = (prodObj?.remain || 0) + (prodObj?.allocated || 0)
+    const avgCost = prodTotalQty > 0 && prodObj?.stockValue
+      ? Math.round(prodObj.stockValue / prodTotalQty)
+      : Math.round(prodObj?.unitCostStock || 0)
+
+    let unitCost = avgCost
+    let isCostOverridden = false
+    let itemPayAmount: number | undefined = undefined
+    let hasCustomPayAmount = false
+    if (prodObj?.isUncertainCost) {
+      const parsedOverride = Number(data.overrideUnitCost)
+      if (data.overrideUnitCost === undefined || data.overrideUnitCost === '' || Number.isNaN(parsedOverride) || parsedOverride < 0) {
+        alert('Produk ini memiliki harga modal tidak pasti. Harap masukkan harga modal per unit yang valid.')
+        return
+      }
+      unitCost = parsedOverride
+      isCostOverridden = true
+
+      if (data.itemPayAmount !== undefined && data.itemPayAmount !== '') {
+        const parsedItemPay = Number(data.itemPayAmount)
+        if (Number.isNaN(parsedItemPay) || parsedItemPay < 0) {
+          alert('Masukkan nominal pembayaran spesifik produk yang valid.')
+          return
+        }
+        itemPayAmount = parsedItemPay
+        hasCustomPayAmount = true
+      }
     }
 
-    if (data.qty > parseInt(limit)) {
+    const qtyNum = parseInt(data.qty) || 0
+    if (qtyNum <= 0) {
+      alert('Masukkan jumlah (qty) yang valid.')
+      return
+    }
+
+    const item = {
+      product: _id,
+      productId: _id,
+      productName: name,
+      unitPrice,
+      qty: qtyNum,
+      batches: data.batches,
+      price: qtyNum * unitPrice,
+      discountType,
+      discountValue,
+      taxes,
+      debt: data.debt,
+      warehouseId: data.warehouseId,
+      unitCost,
+      totalCost: unitCost * qtyNum,
+      isCostOverridden,
+      isUncertainCost: Boolean(prodObj?.isUncertainCost),
+      payAmount: itemPayAmount,
+      hasCustomPayAmount
+    }
+
+    if (qtyNum > Number(limit)) {
       alert('stock not enough')
     }
     else {
-      const [filter] = cart.filter(c => {
-        return c.product.includes(`${_id}/${name}`)
-      })
+      const index = cart.findIndex(c => getCartItemId(c) === _id)
 
-      if (filter) {
-        const index = cart.findIndex(c => {
-          return c.product.includes(`${_id}/${name}`)
-        })
-
+      if (index !== -1) {
         const newCart = [...cart]
         newCart[index] = {
           ...item
@@ -769,68 +925,46 @@ function OrderContent() {
   }
 
 
+  function removeFromCart(indexToRemove: number) {
+    setCart((prev) => prev.filter((_, idx) => idx !== indexToRemove))
+  }
+
   function getTotalDiscount(cart: any[], d: string) {
-    const discount = cart.map((c) => {
+    const itemDiscounts = cart.map((c) => {
+      if (c.hasCustomPayAmount) return 0
+      const gross = getCartItemGross(c)
+      const qty = Number(c.qty) || 0
       if (c.discountType === 'percent') {
-        const price = parseInt(c.product.split('/')[3])
-        const qty = parseInt(c.qty)
-        const discount = parseInt(c.discountValue)
-        return (discount / 100) * (price * qty)
+        const disc = Number(c.discountValue) || 0
+        return (disc / 100) * gross
       }
 
       if (c.discountType === 'fixed') {
-        const qty = parseInt(c.qty)
-        const price = parseInt(c.product.split('/')[3])
-        const discount = parseInt(c.discountValue)
-        return discount * qty
+        const disc = Number(c.discountValue) || 0
+        return disc * qty
       }
 
       return 0
     })
 
-    const subtotals = cart.map((c) => {
-      if (c.discountType === 'percent') {
-        const price = parseInt(c.product.split('/')[3])
-        const qty = parseInt(c.qty)
-        const _discount = parseInt(c.discountValue)
-        return (price * qty) - ((_discount / 100) * (price * qty))
-      }
-
-      if (c.discountType === 'fixed') {
-        const qty = parseInt(c.qty)
-        const price = parseInt(c.product.split('/')[3])
-        const _discount = parseInt(c.discountValue) * qty
-        return (price * qty) - _discount
-      }
-
-      // 'none' or any unrecognized type: full price, no discount
-      const price = parseInt(c.product.split('/')[3])
-      const qty = parseInt(c.qty)
-      return price * qty
-    })
+    const subtotals = cart.map((c) => getCartItemNet(c))
 
     const total = subtotals.reduce((a, b) => a + b, 0)
-
-    const _discount = discount.reduce((a, b) => a + b, 0)
+    const _discount = itemDiscounts.reduce((a, b) => a + b, 0)
+    const parsedD = parseFloat(d) || 0
 
     if (d.includes("%")) {
-      return _discount + (total * (parseInt(d) / 100))
+      return Math.round(_discount + (total * (parsedD / 100)))
     }
     else {
-      return _discount + parseInt(d)
+      return Math.round(_discount + parsedD)
     }
   }
 
   function getSubTotal(cart: any[]) {
-    const prices = cart.map((c) => {
-      const price = parseInt(c.product.split('/')[3])
-      const qty = parseInt(c.qty)
-      return price * qty
-    })
+    const prices = cart.map((c) => getCartItemGross(c))
 
-    return prices.reduce((a, b) => {
-      return a + b
-    }, 0)
+    return Math.round(prices.reduce((a, b) => a + b, 0))
   }
 
   function generateId() {
@@ -840,34 +974,16 @@ function OrderContent() {
 
   function done(fDiscount: number) {
     const discountType = discount.includes("%") ? 'percent' : 'fixed'
-    const _payAmt = payAmt > 0 ? payAmt : 0
-    const discountValue = parseInt(discount)
+    const _payAmt = payAmt > 0 ? payAmt : (hasAnyCustomPayAmount ? computedPayAmount : 0)
+    const discountNum = parseFloat(discount) || 0
 
-    const subtotals = cart.map((c) => {
-      if (c.discountType === 'percent') {
-        const price = parseInt(c.product.split('/')[3])
-        const qty = parseInt(c.qty)
-        const _discount = parseInt(c.discountValue)
-        return (price * qty) - ((_discount / 100) * (price * qty))
-      }
-
-      if (c.discountType === 'fixed') {
-        const qty = parseInt(c.qty)
-        const price = parseInt(c.product.split('/')[3])
-        const _discount = parseInt(c.discountValue) * qty
-        return (price * qty) - _discount
-      }
-      // 'none' or any unrecognized type: full price, no discount
-      const price = parseInt(c.product.split('/')[3])
-      const qty = parseInt(c.qty)
-      return price * qty
-    })
+    const subtotals = cart.map((c) => getCartItemNet(c))
 
     const totalSubtotal = subtotals.reduce((a, b) => a + b, 0)
 
 
     const _cart = cart.map((c, idx) => {
-      const productId = c.product.split("/")[0]
+      const productId = getCartItemId(c)
       const qty = c.qty
       const subTotal = qty * c.price
 
@@ -876,25 +992,27 @@ function OrderContent() {
 
       if (cart.length === 1) {
         if (discount.includes("%")) {
-          taxableAmount = totalSubtotal - (totalSubtotal * (parseInt(discount) / 100));
+          taxableAmount = totalSubtotal - (totalSubtotal * (discountNum / 100));
         }
         else {
-          taxableAmount = totalSubtotal - parseInt(discount);
+          taxableAmount = totalSubtotal - discountNum;
         }
       }
       else {
         if (discount.includes("%")) {
-          taxableAmount = cSubtotal - (cSubtotal * (parseInt(discount) / 100));
+          taxableAmount = cSubtotal - (cSubtotal * (discountNum / 100));
         }
         else {
           let proportion = 0;
           if (totalSubtotal !== 0) {
             proportion = cSubtotal / totalSubtotal;
           }
-          const proportionValue = parseInt(discount) * proportion;
+          const proportionValue = discountNum * proportion;
           taxableAmount = cSubtotal - proportionValue;
         }
       }
+
+      taxableAmount = Math.max(0, taxableAmount);
 
       const exactTaxes = (c.taxes || []).map((t: any) => ({
         taxName: t.taxName,
@@ -906,6 +1024,10 @@ function OrderContent() {
         productId,
         qty,
         subTotal: cSubtotal, // per-item subtotal after per-item discount (not the grand total)
+        unitCost: c.unitCost ?? 0,
+        totalCost: (c.unitCost ?? 0) * Number(qty || 0),
+        isCostOverridden: Boolean(c.isCostOverridden),
+        payAmount: c.hasCustomPayAmount ? Number(c.payAmount || 0) : undefined,
         taxes: exactTaxes,
         warehouseId: c.warehouseId
       }
@@ -1030,7 +1152,10 @@ function OrderContent() {
               const p = getProductsFn.result?.find((prod: any) => prod._id === item.productId)
               if (p) {
                 return {
-                  product: `${p._id}/${p.productName}/${p.remain}/${p.sellingPrice}/${p.discountType}/${p.discountValue}`,
+                  product: p._id,
+                  productId: p._id,
+                  productName: p.productName,
+                  unitPrice: Number(p.sellingPrice) || 0,
                   qty: item.qty,
                   price: item.subTotal,
                   discountType: q.discountType,
@@ -1205,15 +1330,22 @@ function OrderContent() {
                   <input {...newOrderForm.register('pickupDate', { onChange: (e) => setPickupDate(e.target.value) })} type="date" placeholder="pickup date" />
                 </label>
               </div>
-              <div className={`flex flex-row items-center gap-3`}>
-                <label className="w-[70px]">Pay Amount</label>
-                <input
-                  placeholder={`${payAmount} (default: full total)`}
-                  {...newOrderForm.register("payAmount", { onChange: (e) => setPayAmt(parseInt(e.target.value) || 0) })}
-                  type="number"
-                  className="input flex-1"
-                  min={0}
-                />
+              <div className={`flex flex-col gap-1`}>
+                <div className={`flex flex-row items-center gap-3`}>
+                  <label className="w-[70px]">Pay Amount</label>
+                  <input
+                    placeholder={hasAnyCustomPayAmount ? `${computedPayAmount} (dari nominal per produk)` : `${payAmount} (default: full total)`}
+                    {...newOrderForm.register("payAmount", { onChange: (e) => setPayAmt(parseInt(e.target.value) || 0) })}
+                    type="number"
+                    className="input flex-1"
+                    min={0}
+                  />
+                </div>
+                {hasAnyCustomPayAmount && payAmt === 0 && (
+                  <p className="text-[11px] text-blue-700 ml-[82px]">
+                    Menggunakan nominal pembayaran spesifik produk: Rp {computedPayAmount.toLocaleString("id-ID")}
+                  </p>
+                )}
               </div>
             </form>
             <form className="flex-1 flex flex-col gap-3 p-6" onSubmit={newOrderForm.handleSubmit(addToCart)}>
@@ -1223,9 +1355,8 @@ function OrderContent() {
                   <option>Available Product:</option>
                   {
                     getProductsFn?.result?.map((p: any) => {
-                      const price = (p.conversionValue && Number(p.conversionValue) > 0) ? (p.smallestUnitPrice || (Number(p.sellingPrice) / Number(p.conversionValue))) : p.sellingPrice;
                       return (
-                        <option key={p._id} value={`${p._id}/${p.productName}/${p.remain}/${price}/${p.discountType}/${p.discountValue}/${p.applicableTax}/${p.sellingPriceTaxType}`}>{p.productName}</option>
+                        <option key={p._id} value={p._id}>{p.productName}</option>
                       )
                     })
                   }
@@ -1252,6 +1383,40 @@ function OrderContent() {
                 <label className="w-[70px]">Qty</label>
                 <input placeholder="quantity" {...newOrderForm.register("qty")} type="text" className="input flex-1" />
               </div>
+              {selectedProductObj && (
+                selectedProductObj.isUncertainCost ? (
+                  <div className="flex flex-col gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200">
+                    <div className="flex flex-row items-center gap-3">
+                      <label className="w-[110px] text-xs font-semibold text-amber-900">Modal / Unit (Override)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Masukkan harga modal per unit"
+                        {...newOrderForm.register("overrideUnitCost")}
+                        className="input input-sm flex-1 bg-white"
+                      />
+                    </div>
+                    <div className="flex flex-row items-center gap-3">
+                      <label className="w-[110px] text-xs font-semibold text-amber-900">Nominal Pembayaran</label>
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Nominal bayar khusus produk ini (opsional)"
+                        {...newOrderForm.register("itemPayAmount")}
+                        className="input input-sm flex-1 bg-white"
+                      />
+                    </div>
+                    <p className="text-[11px] text-amber-700">
+                      Produk modal tidak pasti. Cost Average saat ini: Rp {selectedProductAvgCost.toLocaleString("id-ID")}. Jika nominal pembayaran diisi, pembayaran akan dialokasikan spesifik ke produk ini.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex justify-between items-center">
+                    <span>Modal (Cost Average Weight):</span>
+                    <span className="font-semibold text-slate-800">Rp {selectedProductAvgCost.toLocaleString("id-ID")} / unit</span>
+                  </div>
+                )
+              )}
               <div className="flex flex-row gap-2 mt-6">
                 <button type="submit" className="bg-black p-3 rounded-md text-white w-full">
                   add
@@ -1270,21 +1435,76 @@ function OrderContent() {
           <div className="flex-1 flex flex-col divide-y p-6">
             <div className="p-3">
               <p className="py-4 font-bold text-red-900">Please review your order once more</p>
-              <ul className="flex flex-col">
+              <ul className="flex flex-col gap-2">
                 {
-                  cart.map((c) => {
+                  cart.map((c, idx) => {
+                    const qtyNum = Number(c.qty || 0)
+                    const grossPrice = getCartItemGross(c)
+                    const netPrice = getCartItemNet(c)
+                    const itemDiscount = Math.max(0, grossPrice - netPrice)
+                    const totalCost = Number(c.totalCost ?? (Number(c.unitCost || 0) * qtyNum))
+                    const estProfit = netPrice - totalCost
                     return (
-                      <li key={generateId()}>{`${c.product.split('/')[1]}@${c.qty}`} ({c.price})</li>
+                      <li key={getCartItemId(c) || idx} className="text-sm border-b border-slate-100 pb-1.5">
+                        <div className="flex justify-between items-center font-medium gap-2">
+                          <span>{`${getCartItemName(c)} @ ${c.qty}`}</span>
+                          <div className="flex items-center gap-2">
+                            <span>
+                              Rp {Math.round(grossPrice).toLocaleString("id-ID")}
+                              {itemDiscount > 0 && (
+                                <span className="ml-1.5 text-xs text-slate-500 font-normal">
+                                  (Net: Rp {Math.round(netPrice).toLocaleString("id-ID")})
+                                </span>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeFromCart(idx)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold border border-red-200 transition-colors cursor-pointer"
+                              title="Hapus produk dari daftar order"
+                            >
+                              <HugeiconsIcon icon={Delete01Icon} size={13} />
+                              <span>Hapus</span>
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex justify-between items-center text-xs text-slate-500 mt-0.5">
+                          <span>
+                            Modal: Rp {Number(c.unitCost || 0).toLocaleString("id-ID")}/unit
+                          </span>
+                          <span className={estProfit >= 0 ? "text-emerald-700 font-medium" : "text-red-600 font-medium"}>
+                            Est. Selisih: Rp {Math.round(estProfit).toLocaleString("id-ID")}
+                          </span>
+                        </div>
+                      </li>
                     )
                   })
                 }
               </ul>
             </div>
-            <div className="p-3">
-              <p>Subtotal : {getSubTotal(cart)}</p>
-              <p>Total discount : {getTotalDiscount(cart, discount)}</p>
-              <p>Total tax : {tax}</p>
-              <p>Total : {tax > 0 ? total : _total}</p>
+            <div className="p-3 flex flex-col gap-1 text-sm">
+              <p className="flex justify-between">
+                <span>Subtotal :</span>
+                <span>Rp {getSubTotal(cart).toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Total discount :</span>
+                <span>Rp {getTotalDiscount(cart, discount).toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Total tax :</span>
+                <span>Rp {tax.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between font-bold text-base pt-1 border-t border-slate-200 mt-1">
+                <span>Total :</span>
+                <span>Rp {(tax > 0 ? total : _total).toLocaleString("id-ID")}</span>
+              </p>
+              {(hasAnyCustomPayAmount || payAmt > 0) && (
+                <p className="flex justify-between text-blue-700 font-semibold text-sm pt-1">
+                  <span>Nominal Dibayar :</span>
+                  <span>Rp {(payAmt > 0 ? payAmt : computedPayAmount).toLocaleString("id-ID")}</span>
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -1349,8 +1569,6 @@ function OrderContent() {
                       <thead>
                         <tr>
                           <th>Sale Date</th>
-                          <th>Created By</th>
-                          <th>Edited By</th>
                           <th>Order Number</th>
                           <th>Product</th>
                           <th>Customer</th>
@@ -1373,16 +1591,6 @@ function OrderContent() {
                                     {x.void && (
                                       <span className="badge badge-error badge-xs text-white font-bold tracking-wider">VOID</span>
                                     )}
-                                  </div>
-                                </td>
-                                <td className="text-left whitespace-nowrap">
-                                  <div className="flex flex-col gap-1">
-                                    {x.u?.name || '-'}
-                                  </div>
-                                </td>
-                                <td className="text-left whitespace-nowrap">
-                                  <div className="flex flex-col gap-1">
-                                    {x.editor?.name || '-'} ({new Date(x.editedAt).toLocaleDateString("id-ID")})
                                   </div>
                                 </td>
                                 <td>
@@ -1524,9 +1732,9 @@ function OrderContent() {
             <p className="py-4">Please review your order once more</p>
             <ul className="flex flex-col">
               {
-                cart.map((c) => {
+                cart.map((c, idx) => {
                   return (
-                    <li key={c._id}>{`${c.product.split('/')[1]}@${c.qty}`} ({c.price})</li>
+                    <li key={c._id || getCartItemId(c) || idx}>{`${getCartItemName(c)}@${c.qty}`} ({c.price})</li>
                   )
                 })
               }
@@ -1567,9 +1775,8 @@ function OrderContent() {
                 <option>Available Product:</option>
                 {
                   getProductsFn?.result?.map((p: any) => {
-                    const price = (p.conversionValue && Number(p.conversionValue) > 0) ? (p.smallestUnitPrice || (Number(p.sellingPrice) / Number(p.conversionValue))) : p.sellingPrice;
                     return (
-                      <option key={p._id} value={`${p._id}/${p.productName}/${p.allocated}/${price}/${p.applicableTax}`}>{p.productName}</option>
+                      <option key={p._id} value={p._id}>{p.productName}</option>
                     )
                   })
                 }

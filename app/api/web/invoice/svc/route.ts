@@ -202,7 +202,8 @@ export async function PUT(request: NextRequest) {
         existingInvoice.invoiceNumber = await generateInvoiceNumber(
           company._id,
           company.invoiceCode,
-          invoiceDate
+          invoiceDate,
+          "service"
         );
       }
 
@@ -264,7 +265,8 @@ export async function PUT(request: NextRequest) {
     const invoiceNumber = await generateInvoiceNumber(
       company._id,
       company.invoiceCode,
-      invoiceDate
+      invoiceDate,
+      "service"
     );
 
     await ServiceOrder.updateOne(

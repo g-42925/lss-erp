@@ -47,7 +47,8 @@ export async function POST(request: NextRequest) {
     const invoiceNumber = await generateInvoiceNumber(
       company._id,
       company.invoiceCode,
-      invoiceDate
+      invoiceDate,
+      "product"
     );
 
     const result: any = await Invoice.create({

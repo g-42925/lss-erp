@@ -452,12 +452,6 @@ export default function Receiving() {
     return (
       <>
         {getProductName(product, item)}
-
-        {conversion && (
-          <span className="ml-2 text-[9px] font-bold uppercase bg-blue-100 text-blue-700 rounded px-1.5 py-0.5 whitespace-nowrap">
-            Conv. Value
-          </span>
-        )}
       </>
     )
   }
@@ -543,16 +537,6 @@ export default function Receiving() {
           >
             {totalReceived}
           </Link>
-        </td>
-
-        <td className="text-xs text-slate-500 whitespace-nowrap">
-          {!multi && conversion ? (
-            <span className="bg-orange-50 text-orange-700 border border-orange-200 rounded px-1.5 py-0.5 font-mono">
-              1 {unit} = {product?.conversionValue} {saleUnit}
-            </span>
-          ) : (
-            <span className="text-slate-300">—</span>
-          )}
         </td>
 
         <td>
@@ -773,13 +757,6 @@ export default function Receiving() {
                               : "text-orange-600"
                           }>
                             {remaining} {unit}
-                          </td>
-
-                          <td className="text-xs whitespace-nowrap">
-                            {conversion
-                              ? `1 ${unit} = ${product?.conversionValue} ${saleUnit}`
-                              : "—"
-                            }
                           </td>
 
                           <td>

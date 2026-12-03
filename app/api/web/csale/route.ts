@@ -99,10 +99,41 @@ export async function POST(request: NextRequest) {
 
 		const pickup = new Date(params.pickupDate)
 
+		const normalizedCart = await Promise.all(
+			(params.cart || []).map(async (item: any) => {
+				const qtyNum = Number(item.qty) || 0
+				let unitCost = Number(item.unitCost)
+				let isCostOverridden = Boolean(item.isCostOverridden)
+
+				if (!isCostOverridden || Number.isNaN(unitCost)) {
+					const prod = await Product.findById(item.productId).lean() as any
+					if (prod?.isUncertainCost && !Number.isNaN(unitCost) && item.unitCost !== undefined) {
+						isCostOverridden = true
+					} else if (prod) {
+						const activeBatches = await Batches.find({ productId: prod._id, status: 'ACTIVE' }).lean()
+						const remain = activeBatches.reduce((sum: number, b: any) => sum + ((b.accumulative || 0) - (b.outQty || 0)), 0)
+						unitCost = remain > 0 && prod.stockValue
+							? Math.round(prod.stockValue / remain)
+							: Math.round(prod.unitCostStock || 0)
+						isCostOverridden = false
+					} else {
+						unitCost = Number.isNaN(unitCost) ? 0 : unitCost
+					}
+				}
+
+				return {
+					...item,
+					unitCost,
+					totalCost: unitCost * qtyNum,
+					isCostOverridden,
+				}
+			})
+		)
+
 		const result = await Order.create({
 			companyId: company._id,
 			salesOrderNumber: salesOrderNumber,
-			cart: params.cart, // product id, qty, price
+			cart: normalizedCart, // product id, qty, price, unitCost, totalCost, isCostOverridden
 			customCustomer: params.customCustomer,
 			productType: 'good',
 			type: 'direct',
@@ -123,7 +154,8 @@ export async function POST(request: NextRequest) {
 		const invoiceNumber = await generateInvoiceNumber(
 			company._id,
 			company.invoiceCode,
-			invoiceDate
+			invoiceDate,
+			"product"
 		)
 
 		const status = pickup.toLocaleDateString() === now.toLocaleDateString() ? 'active' : 'draft'

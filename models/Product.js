@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const ProductSchema = new mongoose.Schema({
   stockValue: { type: Number, required: false },
   unitCostStock: { type: Number, required: false },
+  isUncertainCost: { type: Boolean, required: false, default: false },
   productName: { type: String, required: true },
   productId: { type: String, required: true },
   barcodeType: { type: String, required: false },

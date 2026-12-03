@@ -4,15 +4,25 @@ export function formatInvoiceSequence(value: number): string {
   return String(value).padStart(4, "0");
 }
 
+export type InvoiceNumberKind = "product" | "service";
+
 export function buildInvoiceNumber(
   invoiceCode: string,
   count: number,
-  date: Date
+  date: Date,
+  invoiceType: InvoiceNumberKind = "product"
 ): string {
   const year = String(date.getFullYear()).slice(-2);
   const month = String(date.getMonth() + 1).padStart(2, "0");
+  const code = invoiceCode || "";
+  const prefix =
+    invoiceType === "product"
+      ? /[-/]$/.test(code)
+        ? `${code}PRD`
+        : `${code}-PRD`
+      : code;
 
-  return `${invoiceCode}${year}${month}${formatInvoiceSequence(count + 1)}`;
+  return `${prefix}${year}${month}${formatInvoiceSequence(count + 1)}`;
 }
 
 export function getInvoiceMonthRange(date: Date = new Date()): {
@@ -93,37 +103,50 @@ export async function findInvoiceInPeriod({
   const existing = (await Invoice.findOne(query)
     .select("_id invoiceNumber salesOrderNumber date status")
     .lean()) as {
-    _id: unknown;
-    invoiceNumber: string;
-    salesOrderNumber?: string;
-    date: Date;
-    status: string;
-  } | null;
+      _id: unknown;
+      invoiceNumber: string;
+      salesOrderNumber?: string;
+      date: Date;
+      status: string;
+    } | null;
 
   return existing ? { existing, issueDate } : null;
 }
 
 /**
- * Generate an invoice number based on the month and year of the invoice's issue date.
- * Counts existing non-manual-vendor invoices for the company within that same month.
+ * Generate an invoice number based on the month, year, and invoice type (product vs service).
+ * Counts existing non-void invoices of the same category for the company within that same month.
  */
 export async function generateInvoiceNumber(
   companyId: unknown,
   invoiceCode: string,
-  date: Date = new Date()
+  date: Date = new Date(),
+  invoiceType: InvoiceNumberKind = "product"
 ): Promise<string> {
   const { issueDate, startOfMonth, startOfNextMonth } =
     getInvoiceMonthRange(date);
 
-  const invoiceCount = await Invoice.countDocuments({
+  const typeFilter =
+    invoiceType === "service"
+      ? "service"
+      : { $nin: ["vendor_manual", "service"] };
+
+  let seq = await Invoice.countDocuments({
     companyId,
-    invoiceType: { $ne: "vendor_manual" },
+    invoiceType: typeFilter,
+    void: { $ne: true },
     date: {
       $gte: startOfMonth,
       $lt: startOfNextMonth,
     },
   });
 
-  return buildInvoiceNumber(invoiceCode, invoiceCount, issueDate);
+  let candidate = buildInvoiceNumber(invoiceCode, seq, issueDate, invoiceType);
+  while (await Invoice.exists({ companyId, invoiceNumber: candidate })) {
+    seq += 1;
+    candidate = buildInvoiceNumber(invoiceCode, seq, issueDate, invoiceType);
+  }
+
+  return candidate;
 }
 

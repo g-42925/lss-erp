@@ -34,6 +34,7 @@ type Variant = {
   reorderPoint: number
   safetyStock: number
   remain: number
+  isUncertainCost?: boolean
 }
 
 type CatalogFormData = {
@@ -54,6 +55,7 @@ type VariantFormData = {
   discountValue: string
   reorderPoint: string
   safetyStock: string
+  isUncertainCost: boolean
 }
 
 export default function SalesItemsPage() {
@@ -83,7 +85,7 @@ export default function SalesItemsPage() {
   })
   const editCatalogForm = useForm<CatalogFormData>()
   const addVariantForm = useForm<VariantFormData>({
-    defaultValues: { variantName: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0" },
+    defaultValues: { variantName: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0", isUncertainCost: false },
   })
   const editVariantForm = useForm<VariantFormData>()
 
@@ -101,7 +103,7 @@ export default function SalesItemsPage() {
   const loadVariants = useCallback(async (catalogId: string) => {
     setVariantLoading(true)
     try {
-      const res = await fetch(`/api/web/products?id=${masterAccountId}&catalogId=${catalogId}`)
+      const res = await fetch(`/api/web/products?id=${masterAccountId}&catalogId=${catalogId}`, { cache: "no-store" })
       const json = await res.json()
       setVariants(json.result ?? [])
     } catch {
@@ -198,11 +200,12 @@ export default function SalesItemsPage() {
       fd.append("discountValue", data.discountValue || "0")
       fd.append("reorderPoint", data.reorderPoint || "0")
       fd.append("safetyStock", data.safetyStock || "0")
+      fd.append("isUncertainCost", String(Boolean(data.isUncertainCost)))
       const res = await fetch("/api/web/products", { method: "POST", body: fd })
       const json = await res.json()
       if (json.error || json.noResult) { alert(json.message || "Gagal menambahkan varian"); return }
       loadVariants(selectedCatalog._id)
-      addVariantForm.reset({ variantName: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0" })
+      addVariantForm.reset({ variantName: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0", isUncertainCost: false })
       addVariantRef.current?.close()
     } catch (e: any) { alert(e.message) } finally { setVariantSubmitting(false) }
   }
@@ -210,14 +213,15 @@ export default function SalesItemsPage() {
   function openEditVariant(v: Variant) {
     setEditVariant(v)
     editVariantForm.reset({
-      variantName: v.variantName,
-      sellingPrice: String(v.sellingPrice),
+      variantName: v.variantName ?? "",
+      sellingPrice: String(v.sellingPrice ?? 0),
       applicableTax: v.applicableTax || "none",
       sellingPriceTaxType: v.sellingPriceTaxType || "inclusive",
       discountType: v.discountType || "none",
-      discountValue: String(v.discountValue || 0),
-      reorderPoint: String(v.reorderPoint || 0),
-      safetyStock: String(v.safetyStock || 0),
+      discountValue: String(v.discountValue ?? 0),
+      reorderPoint: String(v.reorderPoint ?? 0),
+      safetyStock: String(v.safetyStock ?? 0),
+      isUncertainCost: Boolean(v.isUncertainCost),
     })
     editVariantRef.current?.showModal()
   }
@@ -227,30 +231,31 @@ export default function SalesItemsPage() {
     setVariantSubmitting(true)
     try {
       const fd = new FormData()
+      fd.append("command", "updateVariant")
       fd.append("id", masterAccountId ?? "")
       fd.append("xId", editVariant._id)
+      fd.append("catalogId", selectedCatalog._id)
+      fd.append("variantName", data.variantName)
       fd.append("productName", `${selectedCatalog.name} - ${data.variantName}`)
-      fd.append("category", selectedCatalog.category || "")
-      fd.append("description", selectedCatalog.description || selectedCatalog.name)
-      fd.append("conversionRatioX", selectedCatalog.unit || "pcs")
-      fd.append("conversionRatioY", selectedCatalog.unit || "pcs")
       fd.append("applicableTax", data.applicableTax || "none")
       fd.append("sellingPriceTaxType", data.sellingPriceTaxType || "inclusive")
-      fd.append("productType", "good")
       fd.append("sellingPrice", data.sellingPrice || "0")
-      fd.append("haveExpiredDate", "false")
       fd.append("discountType", data.discountType || "none")
-      fd.append("discountValue", data.discountValue || "0")
-      fd.append("conversionType", "value")
-      fd.append("conversionValue", "1")
+      fd.append("discountValue", data.discountType === "none" ? "0" : (data.discountValue || "0"))
       fd.append("reorderPoint", data.reorderPoint || "0")
       fd.append("safetyStock", data.safetyStock || "0")
-      fd.append("image", "")
-      const res = await fetch("/api/web/products", { method: "PUT", body: fd })
+      fd.append("isUncertainCost", String(Boolean(data.isUncertainCost)))
+      const res = await fetch("/api/web/products", { method: "POST", body: fd })
       const json = await res.json()
       if (json.error || json.noResult) { alert(json.message || "Gagal mengubah varian"); return }
-      loadVariants(selectedCatalog._id)
+      if (json.result) {
+        setVariants((prev) =>
+          prev.map((v) => (v._id === editVariant._id ? { ...v, ...json.result, remain: v.remain } : v))
+        )
+      }
+      await loadVariants(selectedCatalog._id)
       editVariantRef.current?.close()
+      setEditVariant(null)
     } catch (e: any) { alert(e.message) } finally { setVariantSubmitting(false) }
   }
 
@@ -479,6 +484,7 @@ export default function SalesItemsPage() {
                     <tr>
                       <th className="px-6 py-3 text-left">Kode</th>
                       <th className="px-6 py-3 text-left">Nama Varian / Spesifikasi</th>
+                      <th className="px-6 py-3 text-center">Tipe Modal</th>
                       <th className="px-6 py-3 text-right">Harga Jual Default</th>
                       <th className="px-6 py-3 text-center">Pajak</th>
                       <th className="px-6 py-3 text-center">Stok</th>
@@ -488,7 +494,7 @@ export default function SalesItemsPage() {
                   <tbody className="divide-y divide-slate-50">
                     {filteredVariants.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="text-center py-14 text-slate-400 text-sm">
+                        <td colSpan={7} className="text-center py-14 text-slate-400 text-sm">
                           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-12 mx-auto mb-3 text-slate-300">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" />
                           </svg>
@@ -503,6 +509,17 @@ export default function SalesItemsPage() {
                           <td className="px-6 py-4">
                             <span className="font-semibold text-slate-800">{v.variantName}</span>
                             <p className="text-xs text-slate-400 mt-0.5">{selectedCatalog.name} — {v.variantName}</p>
+                          </td>
+                          <td className="px-6 py-4 text-center">
+                            {v.isUncertainCost ? (
+                              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                                Tidak Pasti (Override)
+                              </span>
+                            ) : (
+                              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Pasti (Cost Avg)
+                              </span>
+                            )}
                           </td>
                           <td className="px-6 py-4 text-right font-semibold text-slate-800">
                             Rp {Number(v.sellingPrice || 0).toLocaleString("id-ID")}
@@ -646,7 +663,7 @@ export default function SalesItemsPage() {
 
       {/* ── Add Variant Modal ─────────────────────────────────────────────── */}
       <dialog ref={addVariantRef} id="modal-add-variant" className="modal">
-        <div className="modal-box rounded-2xl max-w-lg p-8 shadow-2xl">
+        <div className="modal-box rounded-2xl max-w-lg max-h-[90vh] overflow-y-auto p-8 shadow-2xl">
           <div className="flex items-center gap-3 mb-2">
             <div className="bg-emerald-100 text-emerald-700 p-2 rounded-xl">
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="size-5">
@@ -719,6 +736,18 @@ export default function SalesItemsPage() {
                 <input id="input-variant-safety" type="number" {...addVariantForm.register("safetyStock")} className={inp} placeholder="0" min="0" />
               </div>
             </div>
+            <label className="flex w-full items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100/70 transition-colors">
+              <input
+                id="input-variant-uncertain-cost"
+                type="checkbox"
+                {...addVariantForm.register("isUncertainCost")}
+                className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 mt-0.5 cursor-pointer"
+              />
+              <div className="min-w-0 flex-1 text-xs">
+                <span className="font-semibold text-slate-800 block">Harga Modal Tidak Pasti (Override saat Order)</span>
+                <span className="text-slate-500">Aktifkan jika harga beli berubah-ubah (mis. laptop/elektronik) agar modal bisa di-override saat input order. Jika nonaktif, sistem memakai Cost Average Weight.</span>
+              </div>
+            </label>
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={() => { addVariantRef.current?.close(); addVariantForm.reset() }} className="flex-1 border border-slate-200 text-slate-600 font-semibold rounded-xl py-2.5 hover:bg-slate-50 transition-colors text-sm">Batal</button>
               <button id="btn-submit-add-variant" type="submit" disabled={variantSubmitting} className="flex-1 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 transition-colors text-sm shadow-lg shadow-emerald-200">
@@ -731,88 +760,395 @@ export default function SalesItemsPage() {
       </dialog>
 
       {/* ── Edit Variant Modal ────────────────────────────────────────────── */}
-      <dialog ref={editVariantRef} id="modal-edit-variant" className="modal">
-        <div className="modal-box rounded-2xl max-w-lg p-8 shadow-2xl">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="bg-blue-100 text-blue-700 p-2 rounded-xl">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="size-5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" />
-              </svg>
+
+      {/* ── Edit Variant Modal ────────────────────────────────────────────── */}
+      <dialog
+        ref={editVariantRef}
+        id="modal-edit-variant"
+        className="modal"
+      >
+        <div className="modal-box max-w-2xl max-h-[90vh] !p-0 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+
+          {/* Header */}
+          <div className="px-6 py-5 border-b border-slate-100 bg-white flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-blue-50 text-blue-700">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth="1.8"
+                  stroke="currentColor"
+                  className="size-5"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"
+                  />
+                </svg>
+              </div>
+
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">
+                  Edit Varian
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Ubah informasi dan konfigurasi varian produk
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-xl font-bold text-slate-800">Edit Varian</h2>
-              <p className="text-slate-400 text-xs">{editVariant?.variantName} · {editVariant?.productId}</p>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                editVariantRef.current?.close()
+                setEditVariant(null)
+              }}
+              className="btn btn-ghost btn-sm btn-circle text-slate-400"
+              aria-label="Tutup"
+            >
+              ✕
+            </button>
           </div>
-          <form onSubmit={editVariantForm.handleSubmit(handleEditVariant)} className="flex flex-col gap-4">
-            <div>
-              <label className={lbl}>Nama Varian / Spesifikasi <span className="text-red-500">*</span></label>
-              <input id="input-edit-variant-name" {...editVariantForm.register("variantName", { required: true })} className={inpB} placeholder="Nama varian" />
-              {editVariantForm.formState.errors.variantName && <p className="text-red-500 text-xs mt-1">Nama varian wajib diisi.</p>}
+
+          <form
+            onSubmit={editVariantForm.handleSubmit(handleEditVariant)}
+            className="flex flex-col flex-1 min-h-0"
+          >
+            {/* Scrollable Content */}
+            <div className="overflow-y-auto px-6 py-5 space-y-6">
+
+              {/* Product Information */}
+              <section>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                    Informasi Varian
+                  </h3>
+                  <span className="text-xs font-mono text-slate-400">
+                    {editVariant?.productId}
+                  </span>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                  <div>
+                    <p className="text-xs text-slate-400 mb-1">
+                      Katalog Induk
+                    </p>
+                    <p className="text-sm font-semibold text-slate-800">
+                      {selectedCatalog?.name}
+                    </p>
+                  </div>
+
+                  <div className="border-t border-slate-200 pt-3">
+                    <label className={lbl}>
+                      Nama Varian / Spesifikasi
+                      <span className="text-red-500 ml-1">*</span>
+                    </label>
+
+                    <input
+                      id="input-edit-variant-name"
+                      {...editVariantForm.register("variantName", {
+                        required: "Nama varian wajib diisi.",
+                      })}
+                      className={inpB}
+                      placeholder="Contoh: Merah / L, 256GB, 1 Meter"
+                    />
+
+                    {editVariantForm.formState.errors.variantName && (
+                      <p className="text-red-500 text-xs mt-1">
+                        {editVariantForm.formState.errors.variantName.message}
+                      </p>
+                    )}
+
+                    <div className="mt-2 text-xs text-slate-400">
+                      Nama lengkap produk:
+                      <p className="font-medium text-slate-600 mt-1">
+                        {selectedCatalog?.name} — {editVariantForm.watch("variantName") || "..."}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Selling Price */}
+              <section>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+                  Harga Penjualan
+                </h3>
+
+                <div className="p-4 rounded-xl border border-slate-200 space-y-4">
+                  <div>
+                    <label className={lbl}>
+                      Harga Jual Default
+                    </label>
+
+                    <NumericFormat
+                      id="input-edit-variant-price"
+                      value={editVariantForm.watch("sellingPrice") ?? ""}
+                      onValueChange={(v) => {
+                        editVariantForm.setValue("sellingPrice", v.value, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        })
+                      }}
+                      thousandSeparator="."
+                      decimalSeparator=","
+                      prefix="Rp "
+                      className={`${inpB} text-base font-semibold`}
+                      placeholder="Rp 0"
+                      allowNegative={false}
+                    />
+
+                    <p className="text-xs text-slate-400 mt-1">
+                      Harga jual default sebelum penerapan diskon.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={lbl}>
+                        Pajak Penjualan
+                      </label>
+
+                      <select
+                        id="input-edit-variant-tax"
+                        {...editVariantForm.register("applicableTax")}
+                        className={selB}
+                      >
+                        <option value="none">Tidak ada pajak</option>
+                        <option value="ppn">PPN 11%</option>
+                        <option value="ppn12">PPN 12%</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className={lbl}>
+                        Tipe Harga Pajak
+                      </label>
+
+                      <select
+                        id="input-edit-variant-tax-type"
+                        {...editVariantForm.register("sellingPriceTaxType")}
+                        className={selB}
+                      >
+                        <option value="inclusive">Inclusive (termasuk pajak)</option>
+                        <option value="exclusive">Exclusive (belum termasuk)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Discount */}
+              <section>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+                  Pengaturan Diskon
+                </h3>
+
+                <div className="p-4 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={lbl}>
+                        Tipe Diskon
+                      </label>
+
+                      <select
+                        id="input-edit-variant-discount-type"
+                        {...editVariantForm.register("discountType")}
+                        className={selB}
+                      >
+                        <option value="none">Tidak ada diskon</option>
+                        <option value="percent">Persentase (%)</option>
+                        <option value="fixed">Nominal (Rp)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className={lbl}>
+                        Nilai Diskon
+                        {editVariantForm.watch("discountType") === "percent"
+                          ? " (%)"
+                          : editVariantForm.watch("discountType") === "fixed"
+                            ? " (Rp)"
+                            : ""}
+                      </label>
+
+                      <input
+                        id="input-edit-variant-discount-value"
+                        type="number"
+                        min="0"
+                        step="any"
+                        {...editVariantForm.register("discountValue")}
+                        className={inpB}
+                        placeholder="0"
+                        disabled={editVariantForm.watch("discountType") === "none"}
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-400 mt-3">
+                    {editVariantForm.watch("discountType") === "percent"
+                      ? "Diskon dihitung berdasarkan persentase dari harga jual."
+                      : editVariantForm.watch("discountType") === "fixed"
+                        ? "Diskon menggunakan nominal tetap dalam Rupiah."
+                        : "Varian ini tidak memiliki konfigurasi diskon."}
+                  </p>
+                </div>
+              </section>
+
+              {/* Inventory */}
+              <section>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+                  Pengaturan Persediaan
+                </h3>
+
+                <div className="p-4 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={lbl}>
+                        Reorder Point
+                      </label>
+
+                      <input
+                        id="input-edit-variant-reorder"
+                        type="number"
+                        min="0"
+                        step="any"
+                        {...editVariantForm.register("reorderPoint")}
+                        className={inpB}
+                        placeholder="0"
+                      />
+
+                      <p className="text-xs text-slate-400 mt-1">
+                        Batas stok untuk memicu pengadaan ulang.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className={lbl}>
+                        Safety Stock
+                      </label>
+
+                      <input
+                        id="input-edit-variant-safety"
+                        type="number"
+                        min="0"
+                        step="any"
+                        {...editVariantForm.register("safetyStock")}
+                        className={inpB}
+                        placeholder="0"
+                      />
+
+                      <p className="text-xs text-slate-400 mt-1">
+                        Stok minimum sebagai cadangan operasional.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-100 mt-4 pt-4 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs text-slate-400">
+                        Stok Saat Ini
+                      </p>
+                      <p className="text-lg font-bold text-slate-800">
+                        {Number(editVariant?.remain ?? 0).toLocaleString("id-ID")}
+                        <span className="text-xs font-normal text-slate-400 ml-1">
+                          {selectedCatalog?.unit || "pcs"}
+                        </span>
+                      </p>
+                    </div>
+
+                    <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${!editVariant?.remain || editVariant.remain <= 0
+                      ? "bg-red-50 text-red-600"
+                      : editVariant.remain <= 5
+                        ? "bg-amber-50 text-amber-700"
+                        : "bg-emerald-50 text-emerald-700"
+                      }`}>
+                      {!editVariant?.remain || editVariant.remain <= 0
+                        ? "Stok Habis"
+                        : editVariant.remain <= 5
+                          ? "Stok Menipis"
+                          : "Stok Tersedia"}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Cost Configuration */}
+              <section>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+                  Metode Perhitungan Modal
+                </h3>
+                <label className="flex w-full items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4 cursor-pointer hover:bg-amber-50 transition-colors">
+                  <input
+                    id="input-edit-variant-uncertain-cost"
+                    type="checkbox"
+                    {...editVariantForm.register("isUncertainCost")}
+                    className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 mt-1 cursor-pointer"
+                  />
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Harga Modal Tidak Pasti
+                    </p>
+                  </div>
+                </label>
+              </section>
             </div>
-            <div>
-              <label className={lbl}>Harga Jual Default</label>
-              <NumericFormat
-                id="input-edit-variant-price"
-                value={editVariantForm.watch("sellingPrice")}
-                onValueChange={(v) => editVariantForm.setValue("sellingPrice", v.value)}
-                thousandSeparator="."
-                decimalSeparator=","
-                prefix="Rp "
-                className={inpB}
-                placeholder="Rp 0"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={lbl}>Pajak Penjualan</label>
-                <select id="input-edit-variant-tax" {...editVariantForm.register("applicableTax")} className={selB}>
-                  <option value="none">Tidak ada</option>
-                  <option value="ppn">PPN 11%</option>
-                  <option value="ppn12">PPN 12%</option>
-                </select>
-              </div>
-              <div>
-                <label className={lbl}>Tipe Harga Pajak</label>
-                <select id="input-edit-variant-tax-type" {...editVariantForm.register("sellingPriceTaxType")} className={selB}>
-                  <option value="inclusive">Inclusive</option>
-                  <option value="exclusive">Exclusive</option>
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={lbl}>Tipe Diskon</label>
-                <select id="input-edit-variant-discount-type" {...editVariantForm.register("discountType")} className={selB}>
-                  <option value="none">Tidak ada</option>
-                  <option value="percent">Persen (%)</option>
-                  <option value="fixed">Nominal (Rp)</option>
-                </select>
-              </div>
-              <div>
-                <label className={lbl}>Nilai Diskon</label>
-                <input id="input-edit-variant-discount-value" type="number" {...editVariantForm.register("discountValue")} className={inpB} placeholder="0" min="0" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={lbl}>Reorder Point</label>
-                <input id="input-edit-variant-reorder" type="number" {...editVariantForm.register("reorderPoint")} className={inpB} placeholder="0" min="0" />
-              </div>
-              <div>
-                <label className={lbl}>Safety Stock</label>
-                <input id="input-edit-variant-safety" type="number" {...editVariantForm.register("safetyStock")} className={inpB} placeholder="0" min="0" />
-              </div>
-            </div>
-            <div className="flex gap-3 pt-2">
-              <button type="button" onClick={() => { editVariantRef.current?.close(); setEditVariant(null) }} className="flex-1 border border-slate-200 text-slate-600 font-semibold rounded-xl py-2.5 hover:bg-slate-50 transition-colors text-sm">Batal</button>
-              <button id="btn-submit-edit-variant" type="submit" disabled={variantSubmitting} className="flex-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 transition-colors text-sm shadow-lg shadow-blue-200">
-                {variantSubmitting ? <span className="loading loading-spinner loading-xs" /> : "Simpan Perubahan"}
+
+            {/* Footer */}
+            <div className="px-6 py-4 border-t border-slate-100 bg-white flex flex-col-reverse sm:flex-row gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  editVariantRef.current?.close()
+                  setEditVariant(null)
+                }}
+                disabled={variantSubmitting}
+                className="flex-1 border border-slate-200 text-slate-600 font-semibold rounded-xl py-3 hover:bg-slate-50 transition-colors text-sm disabled:opacity-50"
+              >
+                Batal
+              </button>
+
+              <button
+                id="btn-submit-edit-variant"
+                type="submit"
+                disabled={variantSubmitting}
+                className="flex-1 bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-semibold rounded-xl py-3 transition-colors text-sm shadow-lg shadow-blue-200 flex items-center justify-center gap-2"
+              >
+                {variantSubmitting ? (
+                  <>
+                    <span className="loading loading-spinner loading-xs" />
+                    Menyimpan...
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth="2"
+                      stroke="currentColor"
+                      className="size-4"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="m4.5 12.75 6 6 9-13.5"
+                      />
+                    </svg>
+                    Simpan Perubahan
+                  </>
+                )}
               </button>
             </div>
           </form>
         </div>
-        <form method="dialog" className="modal-backdrop"><button onClick={() => setEditVariant(null)}>close</button></form>
+
+        <form method="dialog" className="modal-backdrop">
+          <button onClick={() => setEditVariant(null)}>close</button>
+        </form>
       </dialog>
     </>
   )

@@ -343,8 +343,8 @@ export async function PUT(request: NextRequest) {
       throw new Error("Batch not found");
     }
 
-    if (batch.status !== 'QUARANTINE') {
-      throw new Error(`Batch cannot be edited via Receiving Log because it has already been processed by QC (status: ${batch.status})`);
+    if (!['ACTIVE', 'QUARANTINE'].includes(batch.status)) {
+      throw new Error(`Batch cannot be edited via Receiving Log (status: ${batch.status})`);
     }
 
     const newQty = parseInt(qty);

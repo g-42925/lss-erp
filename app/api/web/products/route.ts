@@ -33,6 +33,10 @@ export async function PUT(request: NextRequest) {
     const packagingId = formData.get("packagingId") as string;
     const reorderPoint = formData.get("reorderPoint") as string;
     const safetyStock = formData.get("safetyStock") as string;
+    const variantName = formData.get("variantName") as string | null;
+    const isUncertainCostRaw = formData.get("isUncertainCost");
+    const hasUncertainCost = isUncertainCostRaw !== null;
+    const isUncertainCost = isUncertainCostRaw === "true";
 
 
     if (file instanceof File && file.size > 0) {
@@ -67,7 +71,7 @@ export async function PUT(request: NextRequest) {
 
       const newProduct = {
         productName,
-        barcodeType,
+        ...(barcodeType !== null ? { barcodeType } : {}),
         category,
         description,
         conversionRatioX,
@@ -75,17 +79,19 @@ export async function PUT(request: NextRequest) {
         applicableTax,
         sellingPriceTaxType,
         productType,
-        sellingPrice,
+        sellingPrice: sellingPrice ? Number(sellingPrice) : 0,
         image: cdnUrl,
         haveExpiredDate,
         discountType,
-        discountValue,
+        discountValue: discountValue ? Number(discountValue) : 0,
         conversionType,
         conversionValue,
-        packagingId,
+        ...(packagingId !== null ? { packagingId } : {}),
         reorderPoint: reorderPoint ? Number(reorderPoint) : 0,
         safetyStock: safetyStock ? Number(safetyStock) : 0,
-        smallestUnitPrice: conversionValue && Number(conversionValue) > 0 ? Number(sellingPrice) / Number(conversionValue) : undefined
+        smallestUnitPrice: conversionValue && Number(conversionValue) > 0 ? Number(sellingPrice) / Number(conversionValue) : undefined,
+        ...(variantName !== null ? { variantName } : {}),
+        ...(hasUncertainCost ? { isUncertainCost } : {})
       }
 
       console.log("========================== new one =============================")
@@ -108,7 +114,7 @@ export async function PUT(request: NextRequest) {
     else {
       const newProduct = {
         productName,
-        barcodeType,
+        ...(barcodeType !== null ? { barcodeType } : {}),
         category,
         description,
         conversionRatioX,
@@ -116,27 +122,26 @@ export async function PUT(request: NextRequest) {
         applicableTax,
         sellingPriceTaxType,
         productType,
-        sellingPrice,
-        image,
+        sellingPrice: sellingPrice ? Number(sellingPrice) : 0,
+        ...(image !== null && image !== "" ? { image } : {}),
         haveExpiredDate,
         discountType,
-        discountValue,
+        discountValue: discountValue ? Number(discountValue) : 0,
         conversionType,
         conversionValue,
-        packagingId,
+        ...(packagingId !== null ? { packagingId } : {}),
         reorderPoint: reorderPoint ? Number(reorderPoint) : 0,
         safetyStock: safetyStock ? Number(safetyStock) : 0,
-        smallestUnitPrice: conversionValue && Number(conversionValue) > 0 ? Number(sellingPrice) / Number(conversionValue) : undefined
+        smallestUnitPrice: conversionValue && Number(conversionValue) > 0 ? Number(sellingPrice) / Number(conversionValue) : undefined,
+        ...(variantName !== null ? { variantName } : {}),
+        ...(hasUncertainCost ? { isUncertainCost } : {})
       }
-
-      console.log("==========================  old one =============================")
 
       const product = await Product.findByIdAndUpdate(
         _id,
-        newProduct
+        newProduct,
+        { new: true }
       )
-
-      console.log("========================== old one =============================")
 
 
       return NextResponse.json({
@@ -263,6 +268,7 @@ export async function POST(request: NextRequest) {
         const variantDiscountValue = formData.get('discountValue') as string;
         const variantReorderPoint = formData.get('reorderPoint') as string;
         const variantSafetyStock = formData.get('safetyStock') as string;
+        const variantIsUncertainCost = formData.get('isUncertainCost') === 'true';
 
         if (!catalogId || !variantName) {
           return NextResponse.json({ noResult: true, message: 'catalogId and variantName are required', result: null, error: true });
@@ -302,11 +308,57 @@ export async function POST(request: NextRequest) {
           conversionValue: 1,
           reorderPoint: Number(variantReorderPoint) || 0,
           safetyStock: Number(variantSafetyStock) || 0,
+          isUncertainCost: variantIsUncertainCost,
           catalogId: catalog._id,
           variantName,
         });
 
         return NextResponse.json({ noResult: false, message: 'Variant added', result: variantProduct, error: false });
+      }
+
+      // ─── updateVariant: update a Product variant linked to a SalesCatalog ───
+      case 'updateVariant': {
+        const xId = formData.get('xId') as string;
+        const catalogId = formData.get('catalogId') as string;
+        const variantName = formData.get('variantName') as string;
+        const variantSellingPrice = formData.get('sellingPrice') as string;
+        const variantApplicableTax = formData.get('applicableTax') as string;
+        const variantTaxType = formData.get('sellingPriceTaxType') as string;
+        const variantDiscountType = formData.get('discountType') as string;
+        const variantDiscountValue = formData.get('discountValue') as string;
+        const variantReorderPoint = formData.get('reorderPoint') as string;
+        const variantSafetyStock = formData.get('safetyStock') as string;
+        const variantIsUncertainCost = formData.get('isUncertainCost') === 'true';
+
+        if (!xId || !variantName) {
+          return NextResponse.json({ noResult: true, message: 'xId and variantName are required', result: null, error: true });
+        }
+
+        const catalog = catalogId ? await SalesCatalog.findById(catalogId) : null;
+        const updateFields: Record<string, any> = {
+          variantName,
+          productName: catalog ? `${catalog.name} - ${variantName}` : (formData.get('productName') as string) || variantName,
+          applicableTax: variantApplicableTax || 'none',
+          sellingPriceTaxType: variantTaxType || 'inclusive',
+          sellingPrice: Number(variantSellingPrice) || 0,
+          discountType: variantDiscountType || 'none',
+          discountValue: variantDiscountType === 'none' ? 0 : (Number(variantDiscountValue) || 0),
+          reorderPoint: Number(variantReorderPoint) || 0,
+          safetyStock: Number(variantSafetyStock) || 0,
+          isUncertainCost: variantIsUncertainCost,
+        };
+
+        const updatedVariant = await Product.findByIdAndUpdate(
+          xId,
+          { $set: updateFields },
+          { new: true }
+        );
+
+        if (!updatedVariant) {
+          return NextResponse.json({ noResult: true, message: 'Variant not found', result: null, error: true });
+        }
+
+        return NextResponse.json({ noResult: false, message: 'Variant updated', result: updatedVariant, error: false });
       }
     }
   }

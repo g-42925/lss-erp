@@ -784,7 +784,13 @@ export async function PUT(request: NextRequest) {
 
         const product = await Product.findById(resolvedProductId)
 
-        // stockValue update deferred to QC approval
+        if (product && product.stockValue !== undefined && purchase.quantity > 0) {
+          const unitCost = landedCost / purchase.quantity;
+          const valChange = unitCost * Number(rest.qty);
+          await Product.findByIdAndUpdate(product._id, {
+            $inc: { stockValue: valChange }
+          });
+        }
         const warehouse = await Warehouse.findById(rest.warehouseId)
 
         let resolvedLocationId = warehouse?.locationId || rest.locationId;
@@ -798,7 +804,7 @@ export async function PUT(request: NextRequest) {
           productId: resolvedProductId,
           supplierId: purchase.supplierId || rest.supplierId || undefined,
           receivedDate: rest.receivedDate ? new Date(rest.receivedDate) : new Date(),
-          status: 'QUARANTINE',
+          status: 'ACTIVE',
           batchNumber: `B - ${String(Date.now()).slice(-5)} `,
           accumulative: config.ratio * rest.qty,
           reserved: 0,
@@ -833,7 +839,13 @@ export async function PUT(request: NextRequest) {
         const product = await Product.findById(resolvedProductId)
         const warehouse = await Warehouse.findById(rest.warehouseId)
 
-        // stockValue update deferred to QC approval
+        if (product && product.stockValue !== undefined && purchase.quantity > 0) {
+          const unitCost = landedCost / purchase.quantity;
+          const valChange = unitCost * Number(rest.qty);
+          await Product.findByIdAndUpdate(product._id, {
+            $inc: { stockValue: valChange }
+          });
+        }
 
         let resolvedLocationId = warehouse?.locationId || rest.locationId;
         if (!resolvedLocationId) {
@@ -859,7 +871,7 @@ export async function PUT(request: NextRequest) {
           productId: resolvedProductId,
           supplierId: purchase.supplierId || rest.supplierId || undefined,
           receivedDate: rest.receivedDate ? new Date(rest.receivedDate) : new Date(),
-          status: 'QUARANTINE',
+          status: 'ACTIVE',
           batchNumber: `B - ${String(Date.now()).slice(-5)} `,
           accumulative: accumulativeQty,
           reserved: 0,

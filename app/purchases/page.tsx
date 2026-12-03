@@ -1443,44 +1443,61 @@ function Purchases() {
       return
     }
 
-    async function getOfflineItem(table: "invItems" | "assets") {
-      try {
-        return await dbListOfflineRows(table)
-      }
-      catch (e: any) {
-        alert(e.message)
-        return []
-      }
+    // Service: satu deskripsi + harga + vendor
+    const description = (data.description || "").trim()
+    if (!description) {
+      alert("Isi deskripsi jasa terlebih dahulu")
+      return
     }
 
-    // Service: path lama
-    // const body = JSON.stringify({
-    //   ...data,
-    //   status: "requested",
-    //   id: masterAccountId,
-    //   date: data.customDate ? new Date(data.customDate) : new Date(),
-    //   purchaseType: filterType,
-    //   createdBy: user,
-    // })
+    if (!data.vendorId) {
+      alert("Pilih vendor terlebih dahulu")
+      return
+    }
 
-    // console.log(JSON.parse(body))
+    const finalPrice = Number(data.finalPrice)
+    if (!Number.isFinite(finalPrice) || finalPrice <= 0) {
+      alert("Harga jasa harus berupa angka lebih dari 0")
+      return
+    }
 
-    // addFn.fn("", body, (result) => {
-    //   window.location.href = "/purchases"
-    //   if (
-    //     filterType === "service" &&
-    //     data.vendorId &&
-    //     vendors.length > 0
-    //   ) {
-    //     result.vendor = vendors.find(
-    //       (vendor) => vendor._id === data.vendorId
-    //     )
-    //   }
+    const payloadObj = {
+      status: "requested",
+      id: masterAccountId,
+      date: data.customDate ? new Date(data.customDate) : new Date(),
+      purchaseType: filterType,
+      createdBy: user,
+      vendorId: data.vendorId,
+      description,
+      finalPrice,
+    }
 
-    //   setPr((current) => [...current, result])
-    //   modalRef.current?.close()
-    //   newPrForm.reset()
-    // })
+    if (isOnline) {
+      await addFn.fn("", JSON.stringify(payloadObj), () => {
+        newPrForm.reset()
+        modalRef?.current?.close()
+        refreshPurchases()
+      })
+      return
+    }
+
+    try {
+      await dbPutOfflinePurchase({
+        tmpPurchaseOrderNumber: generateTmpPurchaseOrderNumber(),
+        ...payloadObj,
+      })
+      await loadOfflinePurchases()
+      // Daftarkan Background Sync: draft ini tetap dikirim walau tab ditutup.
+      void registerBackgroundSync()
+      alert("Data pembelian jasa berhasil disimpan secara lokal (offline) dan menunggu sinkronisasi.")
+      newPrForm.reset()
+      modalRef?.current?.close()
+      syncModalRef.current?.showModal()
+    }
+    catch (e: any) {
+      console.error("Gagal menyimpan pembelian jasa offline:", e)
+      alert("Gagal menyimpan pembelian offline: " + (e?.message || e))
+    }
   }
 
   function search(value: string) {
@@ -2481,11 +2498,6 @@ function Purchases() {
                         <th>Date</th>
                         <th>P.O Number</th>
                         <th>Link</th>
-
-                        {filterType === "product" && (
-                          <th>Created By</th>
-                        )}
-
                         <th>
                           {
                             filterType === "service"
@@ -2545,16 +2557,6 @@ function Purchases() {
                                     purchase.link ?? '-'
                                   }
                                 </td>
-
-                                {filterType === "product" && (
-                                  <td>
-                                    {
-                                      purchase
-                                        ?.createdBy
-                                        ?.name
-                                    }
-                                  </td>
-                                )}
 
                                 <td
                                   onClick={() => {
