@@ -188,7 +188,7 @@ export async function POST(request: NextRequest) {
       success: false,
       message: error?.message || "Terjadi kesalahan server saat sinkronisasi",
       error: true,
-    });
+    }, { status: 500 });
   }
 }
 

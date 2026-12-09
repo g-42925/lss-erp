@@ -335,7 +335,7 @@ function Purchases() {
             label = item ? `${item.name}${u ? ` (${u})` : ""}` : it.productId
           } else {
             const prod = products?.find((x: any) => String(x._id) === String(it.productId))
-            const u = getUnitString(prod?.conversionRatioX)
+            const u = getUnitString(prod?.unit) || getUnitString(prod?.conversionRatioX)
             label = prod ? `${prod.productName}${u ? ` (${u})` : ""}` : it.productId
           }
         }
@@ -393,7 +393,7 @@ function Purchases() {
       productLabel = `${prod?.name || "Item"}${u ? ` (${u})` : ""}`
     } else {
       prod = products?.find((p: any) => String(p._id) === String(offlineEditItemDraft.productId))
-      const u = getUnitString(prod?.conversionRatioX)
+      const u = getUnitString(prod?.unit) || getUnitString(prod?.conversionRatioX)
       productLabel = `${prod?.productName || "Produk"}${u ? ` (${u})` : ""}`
     }
 
@@ -758,6 +758,10 @@ function Purchases() {
       const res = await fetch(
         `/api/web/purchases/last-price?id=${masterAccountId}&productId=${productId}&purchaseType=${filterType}`
       )
+      const contentType = res.headers.get("content-type") || ""
+      if (!res.ok || !contentType.toLowerCase().includes("application/json")) {
+        throw new Error(`HTTP ${res.status}`)
+      }
       const json = await res.json()
 
       if (form === "add") {
@@ -789,6 +793,11 @@ function Purchases() {
       if (bankAccountId) params.set('bankAccountId', bankAccountId)
       if (date) params.set('date', date)
       const res = await fetch(`/api/web/finance/balance?${params}`)
+      const contentType = res.headers.get("content-type") || ""
+      if (!res.ok || !contentType.toLowerCase().includes("application/json")) {
+        setPoAvailableBalance(null)
+        return
+      }
       const json = await res.json()
       if (!json.error) setPoAvailableBalance(json.result ?? 0)
       else setPoAvailableBalance(null)
@@ -804,31 +813,33 @@ function Purchases() {
   }
 
   function getPurchaseName(purchase: any) {
+    const pType = purchase?.purchaseType || filterType
     // Multi-item purchase
     if (Array.isArray(purchase.items) && purchase.items.length > 0) {
       if (purchase.items.length === 1) {
         const it = purchase.items[0]
-        const isAsset = it.itemType === 'asset' || (filterType === 'procurement' && it.product?.category && !it.product?.conversionRatioX)
+        const isAsset = it.itemType === 'asset' || (pType === 'procurement' && it.product?.category && !it.product?.conversionRatioX)
         const name = it.product?.productName || it.product?.name || fAsset(it.productId)?.name || "-"
         return isAsset ? `${name}` : name
       }
       return `${purchase.items.length} item`
     }
-    const isAssetSingle = purchase.itemType === 'asset' || (filterType === 'procurement' && purchase.product?.category && !purchase.product?.conversionRatioX)
+    const isAssetSingle = purchase.itemType === 'asset' || (pType === 'procurement' && purchase.product?.category && !purchase.product?.conversionRatioX)
     const name = purchase.description || purchase.product?.productName || purchase.product?.name || "-"
     return isAssetSingle ? `${name}` : name
   }
 
   function getPurchaseQuantity(purchase: any) {
+    const pType = purchase?.purchaseType || filterType
     if (Array.isArray(purchase.items) && purchase.items.length > 0) {
       if (purchase.items.length === 1) {
         const it = purchase.items[0]
-        const isAsset = it.itemType === 'asset' || (filterType === 'procurement' && it.product?.category && !it.product?.conversionRatioX)
+        const isAsset = it.itemType === 'asset' || (pType === 'procurement' && it.product?.category && !it.product?.conversionRatioX)
         const unit = isAsset
           ? (it.product?.measurement || fAsset(it.productId)?.measurement || `${it.product?.unit?.name}`)
-          : filterType === "procurement"
+          : pType === "procurement"
             ? (typeof it.product?.unit === 'string' ? it.product?.unit : it.product?.unit?.symbol || "")
-            : it.product?.conversionRatioX
+            : (getUnitString(it.product?.unit) || it.product?.conversionRatioX)
         return `${it.quantity}${unit ? ` (${unit})` : ""}`
       }
       const totalQty = purchase.items.reduce((s: number, i: any) => s + (i.quantity || 0), 0)
@@ -838,11 +849,12 @@ function Purchases() {
   }
 
   function getSupplierVendorName(purchase: any) {
-    if (filterType === "service") {
+    const pType = purchase?.purchaseType || filterType
+    if (pType === "service") {
       return purchase.vendor?.name || "-"
     }
 
-    if (filterType === "procurement") {
+    if (pType === "procurement") {
       return purchase.customSupplier || "-"
     }
 
@@ -854,9 +866,10 @@ function Purchases() {
   }
 
   function getUnit(purchase: any) {
+    const pType = purchase?.purchaseType || filterType
     const isAsset = purchase.itemType === 'asset' ||
       purchase.items?.[0]?.itemType === 'asset' ||
-      (filterType === "procurement" && (purchase.product?.category || purchase.items?.[0]?.product?.category) && !purchase.product?.conversionRatioX)
+      (pType === "procurement" && (purchase.product?.category || purchase.items?.[0]?.product?.category) && !purchase.product?.conversionRatioX)
 
     if (isAsset) {
       return purchase.product?.measurement ||
@@ -867,12 +880,18 @@ function Purchases() {
     }
 
 
-    if (filterType === "procurement") {
+    if (pType === "procurement") {
       const u = purchase.product?.unit || purchase.items?.[0]?.product?.unit
       return typeof u === 'string' ? u : u?.symbol || u?.name || "-"
     }
 
-    return purchase.product?.conversionRatioX || purchase.items?.[0]?.product?.conversionRatioX || "-"
+    return (
+      getUnitString(purchase.product?.unit) ||
+      getUnitString(purchase.items?.[0]?.product?.unit) ||
+      purchase.product?.conversionRatioX ||
+      purchase.items?.[0]?.product?.conversionRatioX ||
+      "-"
+    )
   }
 
   function getGrossPrice(purchase: any) {
@@ -924,14 +943,15 @@ function Purchases() {
         note: "",
       }]
 
+    const pType = purchase?.purchaseType || filterType
     const rows = purchaseItems.map((item: any, index: number) => {
       const isAsset = item.itemType === 'asset' ||
         purchase.itemType === 'asset' ||
-        (filterType === "procurement" && item.product?.category && !item.product?.conversionRatioX)
+        (pType === "procurement" && item.product?.category && !item.product?.conversionRatioX)
 
-      const rawName = filterType === "service"
+      const rawName = pType === "service"
         ? purchase.description
-        : filterType === "procurement"
+        : pType === "procurement"
           ? item.product?.name || fAsset(item.productId)?.name || "-"
           : item.product?.productName || item.product?.name || "-"
 
@@ -939,7 +959,7 @@ function Purchases() {
 
       const unit = isAsset
         ? (item.product?.measurement || fAsset(item.productId)?.measurement || "Unit")
-        : filterType === "procurement"
+        : pType === "procurement"
           ? (typeof item.product?.unit === 'string' ? item.product?.unit : item.product?.unit?.symbol || "")
           : item.product?.conversionRatioX || ""
 
@@ -1267,7 +1287,7 @@ function Purchases() {
       productLabel = `${prod?.name || ""}${u ? ` (${u})` : ""}`
     } else {
       prod = products.find((p: any) => p._id === addItemDraft.productId)
-      const u = getUnitString(prod?.conversionRatioX)
+      const u = getUnitString(prod?.unit) || getUnitString(prod?.conversionRatioX)
       productLabel = `${prod?.productName || ""}${u ? ` (${u})` : ""}`
     }
 
@@ -1326,7 +1346,7 @@ function Purchases() {
     }
     else {
       prod = products.find((p: any) => p._id === editItemDraft.productId)
-      const u = getUnitString(prod?.conversionRatioX)
+      const u = getUnitString(prod?.unit) || getUnitString(prod?.conversionRatioX)
       productLabel = `${prod?.productName || ""}${u ? ` (${u})` : ""}`
     }
 
@@ -1533,9 +1553,14 @@ function Purchases() {
       (purchase) => purchase._id === data._id
     )
 
-    if (!target) return
+    if (!target) {
+      alert("Data PR tidak ditemukan di daftar aktif. Silakan pilih ulang PR.")
+      editRef.current?.close()
+      return
+    }
 
-    const isMultiItem = filterType === "product" || filterType === "procurement"
+    const targetType = target.purchaseType || filterType
+    const isMultiItem = targetType === "product" || targetType === "procurement"
 
     if (isMultiItem) {
       if (editItems.length === 0) {
@@ -1556,7 +1581,7 @@ function Purchases() {
         customSupplier: data.customSupplier || "",
         items: editItems.map(it => ({
           productId: it.productId,
-          itemType: it.itemType || (filterType === "procurement" ? "inventory" : "product"),
+          itemType: it.itemType || (targetType === "procurement" ? "inventory" : "product"),
           quantity: it.quantity,
           finalPrice: it.finalPrice || 0,
           note: it.note || "",
@@ -1589,39 +1614,38 @@ function Purchases() {
       status: "requested",
     }
 
+    const applyServiceEditToState = () => {
+      if (targetType !== "service") return
+      const nextVendor = vendors.find((vendor) => vendor._id === data.vendorId)
+      const nextDate = data.customDate ? new Date(data.customDate).toISOString() : undefined
+      setPr((prev) =>
+        prev.map((p) =>
+          p._id === data._id
+            ? {
+                ...p,
+                description: data.description,
+                finalPrice: data.finalPrice,
+                vendorId: data.vendorId,
+                vendor: nextVendor || p.vendor,
+                ...(nextDate ? { date: nextDate } : {}),
+              }
+            : p
+        )
+      )
+    }
+
     if (
       await queueIfOffline("edit", data._id, payloadObj, () => {
-        if (filterType === "service") {
-          target.description = data.description
-          target.finalPrice = data.finalPrice
-          target.vendorId = data.vendorId
-          target.vendor =
-            vendors.find(
-              (vendor) => vendor._id === data.vendorId
-            ) || target.vendor
-          if (data.customDate) target.date = new Date(data.customDate).toISOString()
-          setPr([...pr])
-        }
+        applyServiceEditToState()
         editRef.current?.close()
       })
     ) return
 
     const payload = JSON.stringify(payloadObj)
 
-    await editFn.fn("", payload, (result) => {
-      if (filterType === "service") {
-        target.description = data.description
-        target.finalPrice = data.finalPrice
-        target.vendorId = data.vendorId
-        target.vendor =
-          vendors.find(
-            (vendor) => vendor._id === data.vendorId
-          ) || target.vendor
-        if (data.customDate) target.date = new Date(data.customDate).toISOString()
-
-        setPr([...pr])
-        editRef.current?.close()
-      }
+    await editFn.fn("", payload, () => {
+      applyServiceEditToState()
+      editRef.current?.close()
     })
   }
 
@@ -1829,10 +1853,7 @@ function Purchases() {
       taxAmount,
       payAmount,
       action: "convert_to_po",
-      status:
-        filterType === "product"
-          ? undefined
-          : "_approved",
+      status: "ordered",
       purchaseType: filterType,
       userId: user,
       bankAccountId: watchPaymentMethod !== 'Cash' ? selectedPoBankAccountId : undefined,
@@ -1886,6 +1907,7 @@ function Purchases() {
         finalPrice: ffPrice,
         product: productLabel,
         customSupplier: purchase.customSupplier || "",
+        link: purchase.link,
         shippingCost: 0,
         taxAmount: 0,
         payAmount: 0,
@@ -1906,6 +1928,7 @@ function Purchases() {
           return isAsset ? `${name}` : name
         })()
       orderForm.reset({
+        link: purchase.link,
         _id: purchase._id,
         finalPrice: ffPrice,
         product: productLabel,
@@ -1971,7 +1994,7 @@ function Purchases() {
               ? `${prod?.name || it.product?.name || "Asset"} (${prod?.category?.name || it.product?.category?.name || "Aset"})`
               : `${prod?.name || it.product?.name || "Item"}${u ? ` (${u})` : ""}`
           } else {
-            const u = getUnitString(prod?.conversionRatioX || it.product?.conversionRatioX)
+            const u = getUnitString(prod?.unit || it.product?.unit) || getUnitString(prod?.conversionRatioX || it.product?.conversionRatioX)
             label = `${prod?.productName || it.product?.productName || "Produk"}${u ? ` (${u})` : ""}`
           }
 
@@ -2060,7 +2083,7 @@ function Purchases() {
       await queueIfOffline("approve", id, payloadObj, () => {
         setPr((current) =>
           current.map((item) =>
-            item._id === id ? { ...item, status: "_approved" } : item
+            item._id === id ? { ...item, status: "approved" } : item
           )
         )
       })
@@ -2071,7 +2094,7 @@ function Purchases() {
     await editFn.fn("", payload, () => {
       setPr((current) =>
         current.map((item) =>
-          item._id === id ? { ...item, status: "_approved" } : item
+          item._id === id ? { ...item, status: "approved" } : item
         )
       )
       refreshPurchases()
@@ -2097,7 +2120,7 @@ function Purchases() {
       await queueIfOffline("reject", id, payloadObj, () => {
         setPr((current) =>
           current.map((item) =>
-            item._id === id ? { ...item, status: "_rejected" } : item
+            item._id === id ? { ...item, status: "rejected" } : item
           )
         )
       })
@@ -2108,7 +2131,7 @@ function Purchases() {
     await editFn.fn("", payload, () => {
       setPr((current) =>
         current.map((item) =>
-          item._id === id ? { ...item, status: "_rejected" } : item
+          item._id === id ? { ...item, status: "rejected" } : item
         )
       )
       refreshPurchases()
@@ -2192,6 +2215,8 @@ function Purchases() {
     if (!hasHydrated) return
 
     setSearchResult([])
+    setPr([])
+    setExpandedRows(new Set())
 
     const url =
       `/api/web/purchases` +
@@ -2397,8 +2422,8 @@ function Purchases() {
             {/* FILTER */}
             <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-lg w-fit max-w-full overflow-x-auto">
               {[
-                { value: "product", label: "Barang" },
-                { value: "service", label: "Jasa" },
+                { value: "product", label: "Sell" },
+                { value: "service", label: "Service" },
                 { value: "procurement", label: "Procurement" },
               ].map(item => (
                 <button
@@ -2603,7 +2628,7 @@ function Purchases() {
 
 
                                 <td>
-                                  {purchase.status === 'completed' || purchase.status === 'ordered' ? 'ordered' : 'requested'}
+                                  {purchase.status || '-'}
                                 </td>
 
                                 <td>
@@ -2657,18 +2682,20 @@ function Purchases() {
 
                                     {/* APPROVED */}
                                     {purchase.status === "approved" && (
-                                      <button
-                                        type="button"
-                                        className="text-green-700"
-                                        onClick={() => openOrder(purchase._id)}
-                                        title="Create Purchase Order"
-                                      >
-                                        <HugeiconsIcon
-                                          icon={CoinsDollarIcon}
-                                          size={24}
-                                          color="currentColor"
-                                        />
-                                      </button>
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="text-green-700"
+                                          onClick={() => openOrder(purchase._id)}
+                                          title="Create Purchase Order"
+                                        >
+                                          <HugeiconsIcon
+                                            icon={CoinsDollarIcon}
+                                            size={24}
+                                            color="currentColor"
+                                          />
+                                        </button>
+                                      </>
                                     )}
 
                                     {/* ORDERED SERVICE */}
@@ -2946,9 +2973,10 @@ function Purchases() {
 
                             <tbody>
                               {selectedPurchase.items?.map((it: any, idx: number) => {
-                                const isAsset = it.itemType === "asset" || (filterType === "procurement" && it.product?.category && !it.product?.conversionRatioX)
+                                const pType = selectedPurchase.purchaseType || filterType
+                                const isAsset = it.itemType === "asset" || (pType === "procurement" && it.product?.category && !it.product?.conversionRatioX)
                                 const rawPName = (
-                                  filterType === "procurement"
+                                  pType === "procurement"
                                     ? (isAsset ? (it.product?.name || fAsset(it.productId)?.name) : (it.product?.name || items?.find((p: any) => p._id === it.productId)?.name))
                                     : (it.product?.productName || products?.find((p: any) => p._id === it.productId)?.productName || fAsset(it.productId)?.name || items?.find((p: any) => p._id === it.productId)?.name || it.product?.name)
                                 ) || it.productName || "-"
@@ -2957,9 +2985,9 @@ function Purchases() {
 
                                 const pUnitRaw = isAsset
                                   ? (it.product?.measurement || fAsset(it.productId)?.measurement || it.product?.unit?.name || it.product?.unit?.symbol || "Unit")
-                                  : filterType === "procurement"
+                                  : pType === "procurement"
                                     ? (typeof it.product?.unit === "string" ? it.product?.unit : it.product?.unit?.symbol || it.product?.unit?.name || "")
-                                    : (typeof it.product?.conversionRatioX === "string" ? it.product?.conversionRatioX : it.product?.conversionRatioX?.name || it.product?.conversionRatioX?.symbol || "")
+                                    : (getUnitString(it.product?.unit) || (typeof it.product?.conversionRatioX === "string" ? it.product?.conversionRatioX : it.product?.conversionRatioX?.name || it.product?.conversionRatioX?.symbol || ""))
                                 const pUnit = typeof pUnitRaw === "string" ? pUnitRaw : ""
 
                                 const hasNotes = selectedPurchase.items.some(
@@ -3390,7 +3418,7 @@ function Purchases() {
                         {editingOfflinePurchase?.purchaseType === "product"
                           ? products?.map((product: any) => (
                             <option key={product._id} value={product._id}>
-                              {product.productName} ({product.conversionRatioX})
+                              {product.productName} ({getUnitString(product?.unit) || product.conversionRatioX || "pcs"})
                             </option>
                           ))
                           : offlineEditItemDraft.itemType === "asset"
@@ -3721,7 +3749,7 @@ function Purchases() {
                           {filterType === "product"
                             ? products.map((product) => (
                               <option key={product._id} value={product._id}>
-                                {product.productName} ({product.conversionRatioX})
+                                {product.productName} ({getUnitString(product?.unit) || product.conversionRatioX || "pcs"})
                               </option>
                             ))
                             : editItemDraft.itemType === "asset"
@@ -4206,7 +4234,7 @@ function Purchases() {
                           {filterType === "product"
                             ? products.map((product) => (
                               <option key={product._id} value={product._id}>
-                                {product.productName} ({product.conversionRatioX})
+                                {product.productName} ({getUnitString(product?.unit) || product.conversionRatioX || "pcs"})
                               </option>
                             ))
                             : addItemDraft.itemType === "asset"
@@ -4489,15 +4517,16 @@ function Purchases() {
                         </thead>
                         <tbody>
                           {selectedPurchase.items.map((it: any, idx: number) => {
-                            const isAsset = it.itemType === "asset" || (filterType === "procurement" && it.product?.category && !it.product?.conversionRatioX)
-                            const pName = filterType === "procurement"
+                            const pType = selectedPurchase.purchaseType || filterType
+                            const isAsset = it.itemType === "asset" || (pType === "procurement" && it.product?.category && !it.product?.conversionRatioX)
+                            const pName = pType === "procurement"
                               ? (isAsset ? `${it.product?.name || fAsset(it.productId)?.name || "-"}` : (it.product?.name || "-"))
                               : it.product?.productName || "-"
                             const pUnit = isAsset
                               ? (it.product?.measurement || fAsset(it.productId)?.measurement || "Unit")
-                              : filterType === "procurement"
+                              : pType === "procurement"
                                 ? (typeof it.product?.unit === "string" ? it.product?.unit : it.product?.unit?.symbol || "")
-                                : it.product?.conversionRatioX || ""
+                                : (getUnitString(it.product?.unit) || it.product?.conversionRatioX || "")
                             return (
                               <tr key={idx}>
                                 <td>{pName} {pUnit ? typeof pUnit === 'string' ? `(${pUnit})` : `(${pUnit?.symbol})` : ""}</td>

@@ -177,6 +177,25 @@ export async function GET(request: NextRequest) {
       },
       {
         $lookup: {
+          from: 'predefinedunits',
+          localField: 'product.ftb',
+          foreignField: '_id',
+          as: '_productFtbDoc'
+        }
+      },
+      {
+        $unwind: {
+          path: '$_productFtbDoc',
+          preserveNullAndEmptyArrays: true
+        }
+      },
+      {
+        $addFields: {
+          'product.ftb': { $ifNull: ['$_productFtbDoc', '$product.ftb'] }
+        }
+      },
+      {
+        $lookup: {
           from: 'locations',
           localField: 'locationId',
           foreignField: '_id',

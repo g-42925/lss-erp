@@ -43,10 +43,51 @@ function toPayload(purchase: any) {
 	return payload
 }
 
+/** Parse JSON secara aman; tolak halaman error HTML / respons non-JSON. */
+export async function parseJsonResponse(
+	res: Response,
+): Promise<{ body: any; nonJsonError?: string }> {
+	const contentType = res.headers.get("content-type") || ""
+	if (!contentType.toLowerCase().includes("application/json")) {
+		return {
+			body: null,
+			nonJsonError: `Server mengembalikan respons non-JSON (HTTP ${res.status})`,
+		}
+	}
+	try {
+		const body = await res.json()
+		return { body }
+	} catch {
+		return {
+			body: null,
+			nonJsonError: `Respons JSON dari server tidak valid (HTTP ${res.status})`,
+		}
+	}
+}
+
+function generateFallbackTmpPoNumber(): string {
+	const rand = Math.random().toString(36).slice(2, 8).toUpperCase()
+	return `TMP-PO-${Date.now()}-${rand}`
+}
+
+async function ensureDraftIdempotencyKey(purchase: any): Promise<any> {
+	if (purchase?.tmpPurchaseOrderNumber) return purchase
+	const withKey = {
+		...purchase,
+		tmpPurchaseOrderNumber: generateFallbackTmpPoNumber(),
+	}
+	try {
+		await putOfflinePurchase(withKey)
+	} catch {
+		// Tetap kirim dengan key yang sudah dibuat agar retry tetap idempoten.
+	}
+	return withKey
+}
+
 async function postDrafts(
 	purchases: any[],
 	masterAccountId: string | undefined,
-): Promise<{ status: number; body: any }> {
+): Promise<{ ok: boolean; status: number; body: any; nonJsonError?: string }> {
 	const controller = new AbortController()
 	const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 	try {
@@ -61,13 +102,8 @@ async function postDrafts(
 			}),
 		})
 
-		let body: any = null
-		try {
-			body = await res.json()
-		} catch {
-			body = null
-		}
-		return { status: res.status, body }
+		const { body, nonJsonError } = await parseJsonResponse(res)
+		return { ok: res.ok, status: res.status, body, nonJsonError }
 	} finally {
 		clearTimeout(timer)
 	}
@@ -87,6 +123,8 @@ async function markFailure(purchase: any, error: string): Promise<void> {
 	}
 }
 
+let inFlightPurchasesSync: Promise<SyncOutcome> | null = null
+
 /**
  * Kirim draft offline ke server dengan retry + backoff untuk gangguan jaringan
  * sementara. Draft yang berhasil dihapus dari IndexedDB; yang gagal diberi
@@ -97,96 +135,118 @@ export async function syncPendingPurchases(options: {
 	masterAccountId?: string
 	maxAttempts?: number
 } = {}): Promise<SyncOutcome> {
-	const drafts = options.purchases ?? (await listOfflinePurchases())
-	if (drafts.length === 0) {
-		return { syncedCount: 0, failedCount: 0, results: [], retryable: false }
+	if (inFlightPurchasesSync) {
+		return inFlightPurchasesSync
 	}
 
-	const maxAttempts = Math.max(1, options.maxAttempts ?? MAX_ATTEMPTS)
-	let lastStatus = 0
-	let lastMessage: string | undefined
+	const run = (async (): Promise<SyncOutcome> => {
+		const rawDrafts = options.purchases ?? (await listOfflinePurchases())
+		if (rawDrafts.length === 0) {
+			return { syncedCount: 0, failedCount: 0, results: [], retryable: false }
+		}
 
-	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-		try {
-			const { status, body } = await postDrafts(drafts, options.masterAccountId)
-			lastStatus = status
+		const drafts = await Promise.all(rawDrafts.map(ensureDraftIdempotencyKey))
+		const maxAttempts = Math.max(1, options.maxAttempts ?? MAX_ATTEMPTS)
+		let lastStatus = 0
+		let lastMessage: string | undefined
 
-			// Jaringan bermasalah / server sedang sibuk: tunggu lalu ulangi.
-			if (isRetryableStatus(status)) {
-				lastMessage = body?.message || `Server membalas ${status}`
+		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+			try {
+				const { ok, status, body, nonJsonError } = await postDrafts(
+					drafts,
+					options.masterAccountId,
+				)
+				lastStatus = status
+
+				// Jaringan bermasalah / server sedang sibuk: tunggu lalu ulangi.
+				if (isRetryableStatus(status)) {
+					lastMessage = body?.message || nonJsonError || `Server membalas ${status}`
+					if (attempt < maxAttempts) {
+						await wait(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1))
+						continue
+					}
+					break
+				}
+
+				// 401/403/400 atau respons non-JSON/error: draft tidak boleh hilang, biarkan
+				// pengguna login ulang atau memperbaiki datanya.
+				if (!ok || status >= 400 || !body || body.error === true || !Array.isArray(body.results)) {
+					const message =
+						body?.message || nonJsonError || `Server membalas ${status}`
+					for (const draft of drafts) {
+						await markFailure(draft, message)
+					}
+					return {
+						syncedCount: 0,
+						failedCount: drafts.length,
+						results: [],
+						retryable: false,
+						message,
+					}
+				}
+
+				const results: SyncedPurchaseResult[] = Array.isArray(body.results)
+					? body.results
+					: []
+				const successful = results.filter((r) => r.success)
+				const failed = results.filter((r) => !r.success)
+
+				for (const item of successful) {
+					if (item.tmpPurchaseOrderNumber) {
+						await deleteOfflinePurchaseRecord(item.tmpPurchaseOrderNumber)
+					}
+				}
+
+				const draftByNumber = new Map(
+					drafts.map((draft) => [draft.tmpPurchaseOrderNumber, draft]),
+				)
+				for (const item of failed) {
+					const draft = item.tmpPurchaseOrderNumber
+						? draftByNumber.get(item.tmpPurchaseOrderNumber)
+						: undefined
+					if (draft) await markFailure(draft, item.error || "Gagal menyimpan ke server")
+				}
+
+				return {
+					syncedCount: successful.length,
+					failedCount: failed.length,
+					results,
+					retryable: false,
+					message: body.message,
+				}
+			} catch (error: any) {
+				// fetch gagal (offline/timeout): coba lagi selama masih ada jatah.
+				lastMessage =
+					error?.name === "AbortError"
+						? "Waktu tunggu server habis"
+						: error?.message || "Tidak dapat menghubungi server"
 				if (attempt < maxAttempts) {
 					await wait(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1))
 					continue
 				}
-				break
-			}
-
-			// 401/403/400: draft tidak boleh hilang, biarkan pengguna login ulang
-			// atau memperbaiki datanya.
-			if (status >= 400 || !body) {
-				const message = body?.message || `Server membalas ${status}`
-				for (const draft of drafts) {
-					await markFailure(draft, message)
-				}
-				return {
-					syncedCount: 0,
-					failedCount: drafts.length,
-					results: [],
-					retryable: false,
-					message,
-				}
-			}
-
-			const results: SyncedPurchaseResult[] = Array.isArray(body.results) ? body.results : []
-			const successful = results.filter((r) => r.success)
-			const failed = results.filter((r) => !r.success)
-
-			for (const item of successful) {
-				if (item.tmpPurchaseOrderNumber) {
-					await deleteOfflinePurchaseRecord(item.tmpPurchaseOrderNumber)
-				}
-			}
-
-			const draftByNumber = new Map(
-				drafts.map((draft) => [draft.tmpPurchaseOrderNumber, draft]),
-			)
-			for (const item of failed) {
-				const draft = item.tmpPurchaseOrderNumber
-					? draftByNumber.get(item.tmpPurchaseOrderNumber)
-					: undefined
-				if (draft) await markFailure(draft, item.error || "Gagal menyimpan ke server")
-			}
-
-			return {
-				syncedCount: successful.length,
-				failedCount: failed.length,
-				results,
-				retryable: false,
-				message: body.message,
-			}
-		} catch (error: any) {
-			// fetch gagal (offline/timeout): coba lagi selama masih ada jatah.
-			lastMessage =
-				error?.name === "AbortError"
-					? "Waktu tunggu server habis"
-					: error?.message || "Tidak dapat menghubungi server"
-			if (attempt < maxAttempts) {
-				await wait(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1))
-				continue
 			}
 		}
-	}
 
-	const message = lastMessage || `Server membalas ${lastStatus || "tanpa status"}`
-	for (const draft of drafts) {
-		await markFailure(draft, message)
-	}
-	return {
-		syncedCount: 0,
-		failedCount: drafts.length,
-		results: [],
-		retryable: true,
-		message,
+		const message = lastMessage || `Server membalas ${lastStatus || "tanpa status"}`
+		for (const draft of drafts) {
+			await markFailure(draft, message)
+		}
+		return {
+			syncedCount: 0,
+			failedCount: drafts.length,
+			results: [],
+			retryable: true,
+			message,
+		}
+	})()
+
+	inFlightPurchasesSync = run
+	try {
+		return await run
+	} finally {
+		if (inFlightPurchasesSync === run) {
+			inFlightPurchasesSync = null
+		}
 	}
 }
 

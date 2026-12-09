@@ -359,8 +359,8 @@ export default function PurchasesApproval() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div className="flex flex-wrap items-center gap-2">
                 {[
-                  { value: "product", label: "Barang" },
-                  { value: "service", label: "Jasa" },
+                  { value: "product", label: "Sell" },
+                  { value: "service", label: "Service" },
                   { value: "procurement", label: "Procurement" },
                 ].map(({ value, label }) => (
                   <button
@@ -598,62 +598,31 @@ export default function PurchasesApproval() {
                         {/* Actions */}
                         <td className="flex flex-row gap-2 justify-center">
                           {purchase.status === "requested" && (
-                            <>
-                              <button
-                                type="button"
-                                className="text-green-600"
-                                onClick={() => approve(purchase._id)}
-                                title="Approve"
-                              >
-                                <HugeiconsIcon
-                                  icon={CheckmarkCircle01Icon}
-                                  size={22}
-                                  color="currentColor"
-                                />
-                              </button>
-
-                              <button
-                                type="button"
-                                className="text-red-600"
-                                onClick={() => reject(purchase._id)}
-                                title="Reject"
-                              >
-                                <HugeiconsIcon
-                                  icon={MultiplicationSignIcon}
-                                  size={22}
-                                  color="currentColor"
-                                />
-                              </button>
-                            </>
-                          )}
-
-                          {purchase.status !== "ordered" &&
-                            purchase.status !== "requested" && (
-                              <button
-                                type="button"
-                                disabled={purchase.status === "void"}
-                                onClick={() => edit(purchase._id)}
-                              >
-                                <HugeiconsIcon
-                                  icon={Edit03Icon}
-                                  size={22}
-                                  color="currentColor"
-                                  strokeWidth={1.5}
-                                />
-                              </button>
-                            )}
-
-                          {purchase.status === "xxx" && (
                             <button
                               type="button"
-                              onClick={() => _edit(purchase._id)}
-                              disabled
+                              className="text-green-600"
+                              onClick={() => approve(purchase._id)}
+                              title="Approve"
                             >
                               <HugeiconsIcon
-                                icon={Edit03Icon}
+                                icon={CheckmarkCircle01Icon}
                                 size={22}
                                 color="currentColor"
-                                strokeWidth={1.5}
+                              />
+                            </button>
+                          )}
+
+                          {(purchase.status === "requested" || purchase.status === "approved") && (
+                            <button
+                              type="button"
+                              className="text-red-600"
+                              onClick={() => reject(purchase._id)}
+                              title="Reject"
+                            >
+                              <HugeiconsIcon
+                                icon={MultiplicationSignIcon}
+                                size={22}
+                                color="currentColor"
                               />
                             </button>
                           )}

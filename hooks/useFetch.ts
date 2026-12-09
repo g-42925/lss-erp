@@ -46,6 +46,11 @@ export default function useFetch<R, B>(config: Conf<B>) {
 
 			if (!_request.ok) throw new Error(`HTTP error status ${_request.status}`);
 
+			const respContentType = _request.headers.get("content-type") || "";
+			if (!respContentType.toLowerCase().includes("application/json")) {
+				throw new Error(`Server mengembalikan respons non-JSON (HTTP ${_request.status})`);
+			}
+
 			const response = await _request.json()
 
 			if (response.noResult) {

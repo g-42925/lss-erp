@@ -21,6 +21,15 @@ type Catalog = {
   variantCount: number
 }
 
+type PredefinedUnit = {
+  _id: string
+  name: string
+  symbol: string
+  category: string
+  isActive: boolean
+  factorToBase: number
+}
+
 type Variant = {
   _id: string
   productId: string
@@ -35,6 +44,9 @@ type Variant = {
   safetyStock: number
   remain: number
   isUncertainCost?: boolean
+  nonPerishable?: boolean
+  unit?: PredefinedUnit | null
+  ftb?: PredefinedUnit | null
 }
 
 type CatalogFormData = {
@@ -48,6 +60,8 @@ type CatalogFormData = {
 
 type VariantFormData = {
   variantName: string
+  unit: string
+  ftb: string
   sellingPrice: string
   applicableTax: string
   sellingPriceTaxType: string
@@ -55,7 +69,8 @@ type VariantFormData = {
   discountValue: string
   reorderPoint: string
   safetyStock: string
-  isUncertainCost: boolean
+  isUncertainCost: boolean,
+  nonPerishable: boolean
 }
 
 export default function SalesItemsPage() {
@@ -79,17 +94,39 @@ export default function SalesItemsPage() {
   const [catalogSubmitting, setCatalogSubmitting] = useState(false)
   const [variantSubmitting, setVariantSubmitting] = useState(false)
   const [variantLoading, setVariantLoading] = useState(false)
+  const [predefinedUnits, setPredefinedUnits] = useState<PredefinedUnit[]>([])
 
   const addCatalogForm = useForm<CatalogFormData>({
     defaultValues: { name: "", category: "", subCategory: "", brand: "", description: "", unit: "pcs" },
   })
   const editCatalogForm = useForm<CatalogFormData>()
   const addVariantForm = useForm<VariantFormData>({
-    defaultValues: { variantName: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0", isUncertainCost: false },
+    defaultValues: {
+      variantName: "",
+      unit: "", ftb: "",
+      sellingPrice: "",
+      applicableTax: "none",
+      sellingPriceTaxType: "inclusive",
+      discountType: "none", discountValue: "0",
+      reorderPoint: "0", safetyStock: "0",
+      isUncertainCost: false,
+      nonPerishable: false
+    },
   })
   const editVariantForm = useForm<VariantFormData>()
 
   const getFn = useFetch<Catalog[], any>({ url: "", method: "GET", onError: (m) => alert(m) })
+  const getPredefinedUnits = useFetch<PredefinedUnit[], any>({ url: "/api/web/predefined-unit", method: "GET" })
+
+  const discountType = addVariantForm.watch("discountType");
+
+  const editDiscountType = editVariantForm.watch("discountType");
+
+  useEffect(() => {
+    if (discountType === "none") {
+      editVariantForm.setValue("discountValue", "0");
+    }
+  }, [editDiscountType, editVariantForm]);
 
   const loadCatalogs = useCallback(() => {
     if (!masterAccountId) return
@@ -97,7 +134,18 @@ export default function SalesItemsPage() {
   }, [masterAccountId])
 
   useEffect(() => {
-    if (hasHydrated && masterAccountId) loadCatalogs()
+    if (discountType === "none") {
+      addVariantForm.setValue("discountValue", "0");
+    }
+  }, [discountType, addVariantForm]);
+
+  useEffect(() => {
+    if (hasHydrated && masterAccountId) {
+      loadCatalogs()
+      getPredefinedUnits.fn("", {}, (result) => {
+        setPredefinedUnits((result ?? []).filter((u) => u.isActive !== false))
+      })
+    }
   }, [masterAccountId, hasHydrated])
 
   const loadVariants = useCallback(async (catalogId: string) => {
@@ -193,6 +241,8 @@ export default function SalesItemsPage() {
       fd.append("id", masterAccountId ?? "")
       fd.append("catalogId", selectedCatalog._id)
       fd.append("variantName", data.variantName)
+      fd.append("unit", data.unit || "")
+      fd.append("ftb", data.ftb || "")
       fd.append("sellingPrice", data.sellingPrice || "0")
       fd.append("applicableTax", data.applicableTax || "none")
       fd.append("sellingPriceTaxType", data.sellingPriceTaxType || "inclusive")
@@ -201,11 +251,12 @@ export default function SalesItemsPage() {
       fd.append("reorderPoint", data.reorderPoint || "0")
       fd.append("safetyStock", data.safetyStock || "0")
       fd.append("isUncertainCost", String(Boolean(data.isUncertainCost)))
+      fd.append("nonPerishable", String(Boolean(data.nonPerishable)))
       const res = await fetch("/api/web/products", { method: "POST", body: fd })
       const json = await res.json()
       if (json.error || json.noResult) { alert(json.message || "Gagal menambahkan varian"); return }
       loadVariants(selectedCatalog._id)
-      addVariantForm.reset({ variantName: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0", isUncertainCost: false })
+      addVariantForm.reset({ variantName: "", unit: "", ftb: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0", isUncertainCost: false, nonPerishable: false })
       addVariantRef.current?.close()
     } catch (e: any) { alert(e.message) } finally { setVariantSubmitting(false) }
   }
@@ -214,6 +265,8 @@ export default function SalesItemsPage() {
     setEditVariant(v)
     editVariantForm.reset({
       variantName: v.variantName ?? "",
+      unit: v.unit?._id ?? "",
+      ftb: v.ftb?._id ?? "",
       sellingPrice: String(v.sellingPrice ?? 0),
       applicableTax: v.applicableTax || "none",
       sellingPriceTaxType: v.sellingPriceTaxType || "inclusive",
@@ -222,6 +275,7 @@ export default function SalesItemsPage() {
       reorderPoint: String(v.reorderPoint ?? 0),
       safetyStock: String(v.safetyStock ?? 0),
       isUncertainCost: Boolean(v.isUncertainCost),
+      nonPerishable: Boolean(v.nonPerishable),
     })
     editVariantRef.current?.showModal()
   }
@@ -237,6 +291,8 @@ export default function SalesItemsPage() {
       fd.append("catalogId", selectedCatalog._id)
       fd.append("variantName", data.variantName)
       fd.append("productName", `${selectedCatalog.name} - ${data.variantName}`)
+      fd.append("unit", data.unit || "")
+      fd.append("ftb", data.ftb || "")
       fd.append("applicableTax", data.applicableTax || "none")
       fd.append("sellingPriceTaxType", data.sellingPriceTaxType || "inclusive")
       fd.append("sellingPrice", data.sellingPrice || "0")
@@ -245,6 +301,7 @@ export default function SalesItemsPage() {
       fd.append("reorderPoint", data.reorderPoint || "0")
       fd.append("safetyStock", data.safetyStock || "0")
       fd.append("isUncertainCost", String(Boolean(data.isUncertainCost)))
+      fd.append("nonPerishable", String(Boolean(data.nonPerishable)))
       const res = await fetch("/api/web/products", { method: "POST", body: fd })
       const json = await res.json()
       if (json.error || json.noResult) { alert(json.message || "Gagal mengubah varian"); return }
@@ -450,7 +507,7 @@ export default function SalesItemsPage() {
               </button>
               <button
                 id="btn-add-variant"
-                onClick={() => { addVariantForm.reset({ variantName: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0" }); addVariantRef.current?.showModal() }}
+                onClick={() => { addVariantForm.reset({ variantName: "", unit: "", ftb: "", sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive", discountType: "none", discountValue: "0", reorderPoint: "0", safetyStock: "0", isUncertainCost: false, nonPerishable: false }); addVariantRef.current?.showModal() }}
                 className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-800 active:scale-95 transition-all text-white font-semibold px-5 py-2.5 rounded-xl shadow-lg shadow-emerald-200 flex-shrink-0"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="size-5">
@@ -484,6 +541,7 @@ export default function SalesItemsPage() {
                     <tr>
                       <th className="px-6 py-3 text-left">Kode</th>
                       <th className="px-6 py-3 text-left">Nama Varian / Spesifikasi</th>
+                      <th className="px-6 py-3 text-left">Satuan &amp; Konversi</th>
                       <th className="px-6 py-3 text-center">Tipe Modal</th>
                       <th className="px-6 py-3 text-right">Harga Jual Default</th>
                       <th className="px-6 py-3 text-center">Pajak</th>
@@ -494,7 +552,7 @@ export default function SalesItemsPage() {
                   <tbody className="divide-y divide-slate-50">
                     {filteredVariants.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-14 text-slate-400 text-sm">
+                        <td colSpan={8} className="text-center py-14 text-slate-400 text-sm">
                           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-12 mx-auto mb-3 text-slate-300">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" />
                           </svg>
@@ -510,14 +568,28 @@ export default function SalesItemsPage() {
                             <span className="font-semibold text-slate-800">{v.variantName}</span>
                             <p className="text-xs text-slate-400 mt-0.5">{selectedCatalog.name} — {v.variantName}</p>
                           </td>
+                          <td className="px-6 py-4">
+                            {v.unit ? (
+                              <div>
+                                <span className="text-xs font-semibold text-slate-700">{v.unit.name} ({v.unit.symbol})</span>
+                                {v.ftb && (
+                                  <p className="text-xs text-slate-400 mt-0.5">
+                                    Base: {v.ftb.name} ({v.ftb.symbol}) · ×{v.ftb.factorToBase}
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">{selectedCatalog.unit || "pcs"}</span>
+                            )}
+                          </td>
                           <td className="px-6 py-4 text-center">
                             {v.isUncertainCost ? (
                               <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-                                Tidak Pasti (Override)
+                                Non Cost Avg
                               </span>
                             ) : (
                               <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                Pasti (Cost Avg)
+                                Cost Avg
                               </span>
                             )}
                           </td>
@@ -528,7 +600,10 @@ export default function SalesItemsPage() {
                             <span className="text-xs text-slate-500">{taxLabel(v.applicableTax)}</span>
                           </td>
                           <td className="px-6 py-4 text-center">
-                            <span className={`text-xs font-bold px-3 py-1 rounded-full ${stockBadge(v.remain ?? 0)}`}>{v.remain ?? 0}</span>
+                            <span className={`text-xs font-bold px-3 py-1 rounded-full ${stockBadge(v.remain ?? 0)}`}>
+                              {v.remain ?? 0} {v.unit?.symbol || selectedCatalog.unit || "pcs"}
+                              {v.ftb ? ` (${(v.remain ?? 0) * v.ftb.factorToBase} ${v.ftb.symbol})` : ""}
+                            </span>
                           </td>
                           <td className="px-6 py-4 text-center">
                             <button
@@ -683,6 +758,41 @@ export default function SalesItemsPage() {
               {addVariantForm.formState.errors.variantName && <p className="text-red-500 text-xs mt-1">Nama varian wajib diisi.</p>}
               <p className="text-slate-400 text-xs mt-1">Nama lengkap: <em>{selectedCatalog?.name}{addVariantForm.watch("variantName") ? ` — ${addVariantForm.watch("variantName")}` : " — ..."}</em></p>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className={lbl}>Unit <span className="text-red-500">*</span></label>
+                <select
+                  id="input-variant-unit"
+                  {...addVariantForm.register("unit", { required: "Unit wajib dipilih." })}
+                  className={sel}
+                >
+                  <option value="">Pilih Unit</option>
+                  {predefinedUnits.map((unit) => (
+                    <option key={unit._id} value={unit._id}>
+                      {unit.name} ({unit.symbol})
+                    </option>
+                  ))}
+                </select>
+                {addVariantForm.formState.errors.unit && (
+                  <p className="text-red-500 text-xs mt-1">{addVariantForm.formState.errors.unit.message}</p>
+                )}
+              </div>
+              <div>
+                <label className={lbl}>Factor to Base <span className="text-slate-400 font-normal">(opsional)</span></label>
+                <select
+                  id="input-variant-ftb"
+                  {...addVariantForm.register("ftb")}
+                  className={sel}
+                >
+                  <option value="">None</option>
+                  {predefinedUnits.map((unit) => (
+                    <option key={unit._id} value={unit._id}>
+                      {unit.name} ({unit.symbol})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <div>
               <label className={lbl}>Harga Jual Default <span className="text-red-500">*</span></label>
               <NumericFormat
@@ -727,27 +837,28 @@ export default function SalesItemsPage() {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={lbl}>Reorder Point</label>
-                <input id="input-variant-reorder" type="number" {...addVariantForm.register("reorderPoint")} className={inp} placeholder="0" min="0" />
-              </div>
-              <div>
-                <label className={lbl}>Safety Stock</label>
-                <input id="input-variant-safety" type="number" {...addVariantForm.register("safetyStock")} className={inp} placeholder="0" min="0" />
-              </div>
             </div>
-            <label className="flex w-full items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100/70 transition-colors">
-              <input
-                id="input-variant-uncertain-cost"
-                type="checkbox"
-                {...addVariantForm.register("isUncertainCost")}
-                className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 mt-0.5 cursor-pointer"
-              />
-              <div className="min-w-0 flex-1 text-xs">
-                <span className="font-semibold text-slate-800 block">Harga Modal Tidak Pasti (Override saat Order)</span>
-                <span className="text-slate-500">Aktifkan jika harga beli berubah-ubah (mis. laptop/elektronik) agar modal bisa di-override saat input order. Jika nonaktif, sistem memakai Cost Average Weight.</span>
-              </div>
-            </label>
+            <div className="flex w-full items-center gap-4 p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+              <label className="flex flex-1 items-center gap-2.5 cursor-pointer">
+                <input
+                  id="input-variant-uncertain-cost"
+                  type="checkbox"
+                  {...addVariantForm.register("isUncertainCost")}
+                  className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 cursor-pointer"
+                />
+                <span className="text-xs font-semibold text-slate-800">Non Avg cost</span>
+              </label>
+              <label className="flex flex-1 items-center gap-2.5 cursor-pointer">
+                <input
+                  id="input-variant-non-perishable"
+                  type="checkbox"
+                  {...addVariantForm.register("nonPerishable")}
+                  className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 cursor-pointer"
+                />
+                <span className="text-xs font-semibold text-slate-800">Non Perishable</span>
+              </label>
+            </div>
+
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={() => { addVariantRef.current?.close(); addVariantForm.reset() }} className="flex-1 border border-slate-200 text-slate-600 font-semibold rounded-xl py-2.5 hover:bg-slate-50 transition-colors text-sm">Batal</button>
               <button id="btn-submit-add-variant" type="submit" disabled={variantSubmitting} className="flex-1 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-semibold rounded-xl py-2.5 transition-colors text-sm shadow-lg shadow-emerald-200">
@@ -866,6 +977,60 @@ export default function SalesItemsPage() {
                       <p className="font-medium text-slate-600 mt-1">
                         {selectedCatalog?.name} — {editVariantForm.watch("variantName") || "..."}
                       </p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Unit & Conversion */}
+              <section>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+                  Satuan &amp; Konversi
+                </h3>
+
+                <div className="p-4 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={lbl}>
+                        Unit <span className="text-red-500">*</span>
+                      </label>
+                      <select
+                        id="input-edit-variant-unit"
+                        {...editVariantForm.register("unit", {
+                          required: "Unit wajib dipilih.",
+                        })}
+                        className={selB}
+                      >
+                        <option value="">Pilih Unit</option>
+                        {predefinedUnits.map((unit) => (
+                          <option key={unit._id} value={unit._id}>
+                            {unit.name} ({unit.symbol})
+                          </option>
+                        ))}
+                      </select>
+                      {editVariantForm.formState.errors.unit && (
+                        <p className="text-red-500 text-xs mt-1">
+                          {editVariantForm.formState.errors.unit.message}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className={lbl}>
+                        Factor to Base <span className="text-slate-400 font-normal">(opsional)</span>
+                      </label>
+                      <select
+                        id="input-edit-variant-ftb"
+                        {...editVariantForm.register("ftb")}
+                        className={selB}
+                      >
+                        <option value="">None</option>
+                        {predefinedUnits.map((unit) => (
+                          <option key={unit._id} value={unit._id}>
+                            {unit.name} ({unit.symbol})
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 </div>
@@ -997,103 +1162,36 @@ export default function SalesItemsPage() {
                 </div>
               </section>
 
-              {/* Inventory */}
-              <section>
-                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
-                  Pengaturan Persediaan
-                </h3>
-
-                <div className="p-4 rounded-xl border border-slate-200">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className={lbl}>
-                        Reorder Point
-                      </label>
-
-                      <input
-                        id="input-edit-variant-reorder"
-                        type="number"
-                        min="0"
-                        step="any"
-                        {...editVariantForm.register("reorderPoint")}
-                        className={inpB}
-                        placeholder="0"
-                      />
-
-                      <p className="text-xs text-slate-400 mt-1">
-                        Batas stok untuk memicu pengadaan ulang.
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className={lbl}>
-                        Safety Stock
-                      </label>
-
-                      <input
-                        id="input-edit-variant-safety"
-                        type="number"
-                        min="0"
-                        step="any"
-                        {...editVariantForm.register("safetyStock")}
-                        className={inpB}
-                        placeholder="0"
-                      />
-
-                      <p className="text-xs text-slate-400 mt-1">
-                        Stok minimum sebagai cadangan operasional.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="border-t border-slate-100 mt-4 pt-4 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs text-slate-400">
-                        Stok Saat Ini
-                      </p>
-                      <p className="text-lg font-bold text-slate-800">
-                        {Number(editVariant?.remain ?? 0).toLocaleString("id-ID")}
-                        <span className="text-xs font-normal text-slate-400 ml-1">
-                          {selectedCatalog?.unit || "pcs"}
-                        </span>
-                      </p>
-                    </div>
-
-                    <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${!editVariant?.remain || editVariant.remain <= 0
-                      ? "bg-red-50 text-red-600"
-                      : editVariant.remain <= 5
-                        ? "bg-amber-50 text-amber-700"
-                        : "bg-emerald-50 text-emerald-700"
-                      }`}>
-                      {!editVariant?.remain || editVariant.remain <= 0
-                        ? "Stok Habis"
-                        : editVariant.remain <= 5
-                          ? "Stok Menipis"
-                          : "Stok Tersedia"}
-                    </span>
-                  </div>
-                </div>
-              </section>
-
               {/* Cost Configuration */}
               <section>
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
                   Metode Perhitungan Modal
                 </h3>
-                <label className="flex w-full items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4 cursor-pointer hover:bg-amber-50 transition-colors">
-                  <input
-                    id="input-edit-variant-uncertain-cost"
-                    type="checkbox"
-                    {...editVariantForm.register("isUncertainCost")}
-                    className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 mt-1 cursor-pointer"
-                  />
+                <div className="flex w-full items-center gap-4 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+                  <label className="flex flex-1 items-center gap-3 cursor-pointer">
+                    <input
+                      id="input-edit-variant-uncertain-cost"
+                      type="checkbox"
+                      {...editVariantForm.register("isUncertainCost")}
+                      className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 cursor-pointer"
+                    />
+                    <span className="text-sm font-semibold text-slate-800">
+                      Non Cost Avg
+                    </span>
+                  </label>
 
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-slate-800">
-                      Harga Modal Tidak Pasti
-                    </p>
-                  </div>
-                </label>
+                  <label className="flex flex-1 items-center gap-3 cursor-pointer">
+                    <input
+                      id="input-edit-variant-non-perishable"
+                      type="checkbox"
+                      {...editVariantForm.register("nonPerishable")}
+                      className="!h-4 !w-4 !min-w-4 shrink-0 appearance-auto accent-amber-500 cursor-pointer"
+                    />
+                    <span className="text-sm font-semibold text-slate-800">
+                      Non Perishable
+                    </span>
+                  </label>
+                </div>
               </section>
             </div>
 

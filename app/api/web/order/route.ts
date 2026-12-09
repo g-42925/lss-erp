@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
 
     // ─── Helper: create reservations if pickupDate is in the future ───────
     async function createReservationsIfNeeded(
-      cartItems: Array<{ productId: ObjectId | string; warehouseId?: ObjectId | string; qty: number }>,
+      cartItems: Array<{ productId: ObjectId | string; warehouseId?: ObjectId | string; batchId?: ObjectId | string; batchIds?: Array<ObjectId | string>; qty: number }>,
       salesOrderNumber: string,
       orderId: ObjectId | string,
       pickupDate: Date | null
@@ -204,12 +204,17 @@ export async function POST(request: NextRequest) {
           ? new mongoose.Types.ObjectId(item.warehouseId.toString())
           : null
 
-        // Find batches FIFO to allocate reserved qty
+        // Find batches FIFO to allocate reserved qty (or specific batchId if selected)
         const batchQuery: Record<string, unknown> = {
           productId: productObjId,
           status: 'ACTIVE',
         }
         if (warehouseObjId) batchQuery.warehouseId = warehouseObjId
+        if (Array.isArray(item.batchIds) && item.batchIds.length > 0) {
+          batchQuery._id = { $in: item.batchIds.map((bid) => new mongoose.Types.ObjectId(bid.toString())) }
+        } else if (item.batchId) {
+          batchQuery._id = new mongoose.Types.ObjectId(item.batchId.toString())
+        }
 
         const batches = await Batche.find(batchQuery).sort({ createdAt: 1 })
 
@@ -240,7 +245,7 @@ export async function POST(request: NextRequest) {
 
     // ─── Helper: langsung potong stock untuk order biasa (pickup hari ini / tidak ada pickup date) ─
     async function deductStockImmediately(
-      cartItems: Array<{ productId: ObjectId | string; warehouseId?: ObjectId | string; qty: number }>,
+      cartItems: Array<{ productId: ObjectId | string; warehouseId?: ObjectId | string; batchId?: ObjectId | string; batchIds?: Array<ObjectId | string>; qty: number }>,
       salesOrderNumber: string,
       orderId: ObjectId | string,
       createdBy: ObjectId | string | null,
@@ -256,12 +261,17 @@ export async function POST(request: NextRequest) {
           ? new mongoose.Types.ObjectId(item.warehouseId.toString())
           : null
 
-        // Ambil batch FIFO (oldest first) yang masih aktif dan masih ada stok
+        // Ambil batch FIFO (oldest first) yang masih aktif dan masih ada stok (atau batch spesifik jika dipilih)
         const batchQuery: Record<string, unknown> = {
           productId: productObjId,
           status: 'ACTIVE',
         }
         if (warehouseObjId) batchQuery.warehouseId = warehouseObjId
+        if (Array.isArray(item.batchIds) && item.batchIds.length > 0) {
+          batchQuery._id = { $in: item.batchIds.map((bid) => new mongoose.Types.ObjectId(bid.toString())) }
+        } else if (item.batchId) {
+          batchQuery._id = new mongoose.Types.ObjectId(item.batchId.toString())
+        }
 
         const batches = await Batche.find(batchQuery).sort({ createdAt: 1 })
 

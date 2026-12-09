@@ -1,11 +1,13 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import useAuth from "@/store/auth"
 import { useRouter } from "next/navigation"
 import * as XLSX from 'xlsx'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+type PphDirection = 'incoming_reduced' | 'outgoing_reduced' | 'non_pph'
+
 type TaxEntry = {
   id: string
   transactionNumber: string
@@ -16,8 +18,30 @@ type TaxEntry = {
   taxValue: number // percentage
   taxAmount: number
   subTotal: number
-  source: string,
+  source: string
   taxInvoiceNumber: string
+  isPPh?: boolean
+  pphDirection?: PphDirection
+  partyType?: string
+}
+
+function getEntryDirection(item: TaxEntry): PphDirection {
+  if (item.pphDirection) return item.pphDirection
+  if (item.isPPh || item.taxName?.toLowerCase().includes('pph')) {
+    return item.source === 'Hutang Vendor' ? 'outgoing_reduced' : 'incoming_reduced'
+  }
+  return 'non_pph'
+}
+
+function getDirectionLabel(dir: PphDirection) {
+  switch (dir) {
+    case 'incoming_reduced':
+      return 'PPh Credit'
+    case 'outgoing_reduced':
+      return 'PPh Liability'
+    default:
+      return 'Non-PPh (PPN / Lainnya)'
+  }
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -59,10 +83,26 @@ export default function TaxReportPage() {
   const [endDate, setEndDate] = useState(todayStr())
   const [search, setSearch] = useState("")
   const [taxTypeFilter, setTaxTypeFilter] = useState('all')
+  const [pphDisplayMode, setPphDisplayMode] = useState<'all' | 'credit' | 'liability'>('all')
   const [items, setItems] = useState<TaxEntry[]>([])
+  const [masterTaxes, setMasterTaxes] = useState<{ _id: string; name: string; isPPh?: boolean }[]>([])
   const [taxSummary, setTaxSummary] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(false)
   const [hasRun, setHasRun] = useState(false)
+
+  useEffect(() => {
+    if (!hasHydrated || !loggedIn || !masterAccountId) return
+    let active = true
+    fetch(`/api/web/tax?id=${encodeURIComponent(masterAccountId)}`)
+      .then(res => res.json())
+      .then(data => {
+        if (active && !data.error && Array.isArray(data.result)) {
+          setMasterTaxes(data.result)
+        }
+      })
+      .catch(() => { })
+    return () => { active = false }
+  }, [hasHydrated, loggedIn, masterAccountId])
 
   // ─── Auth guard ─────────────────────────────────────────────────────────────
   if (!hasHydrated) return null
@@ -109,10 +149,21 @@ export default function TaxReportPage() {
   }
 
   // ─── Derived ─────────────────────────────────────────────────────────────────
+  const isSelectedTaxPPh =
+    taxTypeFilter !== 'all' &&
+    (masterTaxes.some(t => t.name === taxTypeFilter && Boolean(t.isPPh)) ||
+      items.some(i => i.taxName === taxTypeFilter && getEntryDirection(i) !== 'non_pph') ||
+      taxTypeFilter.toLowerCase().includes('pph'))
+
   let filtered = items
 
   if (taxTypeFilter !== 'all') {
     filtered = filtered.filter(i => i.taxName === taxTypeFilter)
+  }
+
+  if (isSelectedTaxPPh && pphDisplayMode !== 'all') {
+    const targetDir: PphDirection = pphDisplayMode === 'credit' ? 'incoming_reduced' : 'outgoing_reduced'
+    filtered = filtered.filter(i => getEntryDirection(i) === targetDir)
   }
 
   if (search.trim()) {
@@ -121,12 +172,26 @@ export default function TaxReportPage() {
       r.productName.toLowerCase().includes(s) ||
       r.transactionNumber.toLowerCase().includes(s) ||
       r.customerName.toLowerCase().includes(s) ||
-      r.taxName.toLowerCase().includes(s)
+      r.taxName.toLowerCase().includes(s) ||
+      (r.source || '').toLowerCase().includes(s)
     )
   }
 
-  // Get distinct tax names
-  const availableTaxes = Array.from(new Set(items.map(i => i.taxName)))
+  const incomingPphItems = filtered.filter(i => getEntryDirection(i) === 'incoming_reduced')
+  const outgoingPphItems = filtered.filter(i => getEntryDirection(i) === 'outgoing_reduced')
+  const nonPphItems = filtered.filter(i => getEntryDirection(i) === 'non_pph')
+
+  const totalIncomingPph = incomingPphItems.reduce((acc, r) => acc + r.taxAmount, 0)
+  const totalOutgoingPph = outgoingPphItems.reduce((acc, r) => acc + r.taxAmount, 0)
+  const totalNonPph = nonPphItems.reduce((acc, r) => acc + r.taxAmount, 0)
+
+  // Get distinct tax names (master taxes + any transaction taxes)
+  const availableTaxes = Array.from(
+    new Set([
+      ...masterTaxes.map(t => t.name).filter(Boolean),
+      ...items.map(i => i.taxName).filter(Boolean),
+    ])
+  )
 
   const totalCalculatedTax = Object.values(taxSummary).reduce((acc, curr) => acc + curr, 0)
 
@@ -134,14 +199,15 @@ export default function TaxReportPage() {
     if (filtered.length === 0) return alert('Tidak ada data untuk diexport')
     const data = filtered.map(item => ({
       'Tanggal': fmtDate(item.date),
+      'Kategori / Kondisi': getDirectionLabel(getEntryDirection(item)),
       'No Transaksi': item.transactionNumber,
-      'Pelanggan': item.customerName,
+      'Pelanggan / Vendor': item.customerName,
       'Produk / Layanan': item.productName,
       'Tipe Pajak': item.taxName,
       'Tax Base (Subtotal)': item.subTotal,
       'Nilai Pajak (%)': item.taxValue,
       'Nominal Pajak': item.taxAmount,
-      'No Faktur Pajak': item.taxInvoiceNumber || '-',
+      'No Faktur / Bukti Potong': item.taxInvoiceNumber || '-',
       'Sumber': item.source,
     }))
     const worksheet = XLSX.utils.json_to_sheet(data)
@@ -196,7 +262,10 @@ export default function TaxReportPage() {
             <label className="text-xs font-semibold text-slate-600">Jenis Pajak</label>
             <select
               value={taxTypeFilter}
-              onChange={e => setTaxTypeFilter(e.target.value)}
+              onChange={e => {
+                setTaxTypeFilter(e.target.value)
+                setPphDisplayMode('all')
+              }}
               className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-orange-300 min-w-[150px]"
             >
               <option value="all">Semua Jenis Pajak</option>
@@ -205,6 +274,46 @@ export default function TaxReportPage() {
               ))}
             </select>
           </div>
+
+          {isSelectedTaxPPh && (
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-semibold text-slate-600">Mode Tampilan PPh</label>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                <button
+                  type="button"
+                  onClick={() => setPphDisplayMode('all')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${pphDisplayMode === 'all'
+                    ? 'bg-orange-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPphDisplayMode('credit')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${pphDisplayMode === 'credit'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  title="Pembayaran pihak lain ke kita berkurang"
+                >
+                  Credit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPphDisplayMode('liability')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${pphDisplayMode === 'liability'
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  title="Pembayaran kita ke pihak lain berkurang"
+                >
+                  Liability
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             onClick={runReport}
@@ -227,78 +336,200 @@ export default function TaxReportPage() {
 
       {/* ── Summary Cards ────────────────────────────────────────────────────── */}
       {hasRun && !loading && (
-        <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <SummaryCard label="Total Keseluruhan Pajak" value={fmtMoney(totalCalculatedTax)} color="amber" icon="💵" />
+        <div className="mb-6 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <SummaryCard label="Total Keseluruhan Pajak" value={fmtMoney(totalCalculatedTax)} color="amber" icon="💵" />
+            <SummaryCard label="PPh Credit" value={fmtMoney(totalIncomingPph)} color="blue" icon="📥" />
+            <SummaryCard label="PPh Liability" value={fmtMoney(totalOutgoingPph)} color="rose" icon="📤" />
+            <SummaryCard label="Non-PPh (PPN / Lainnya)" value={fmtMoney(totalNonPph)} color="teal" icon="🧾" />
+          </div>
 
-          {Object.entries(taxSummary).map(([taxName, amt], idx) => (
-            <SummaryCard key={idx} label={`Total ${taxName}`} value={fmtMoney(amt as number)} color="teal" />
-          ))}
+          {Object.keys(taxSummary).length > 0 && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+              {Object.entries(taxSummary).map(([taxName, amt], idx) => (
+                <div key={idx} className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{taxName}</p>
+                  <p className="text-base font-bold text-slate-700 mt-0.5 truncate">{fmtMoney(amt as number)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Search Bar ───────────────────────────────────────────────────────── */}
+      {hasRun && !loading && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm text-slate-500">
+            {filtered.length} detail pajak ditemukan
+            {isSelectedTaxPPh && (
+              <span className="ml-2 text-xs font-semibold text-slate-700">
+                (Mode: {pphDisplayMode === 'all' ? 'Credit & Liability' : pphDisplayMode === 'credit' ? 'Credit' : 'Liability'})
+              </span>
+            )}
+          </span>
+          <input
+            type="search"
+            placeholder="Cari transaksi, pelanggan/vendor, tipe…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-72 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-orange-300"
+          />
         </div>
       )}
 
       {/* ── Table Card ───────────────────────────────────────────────────────── */}
-      <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
-        {hasRun && !loading && (
-          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-3">
-            <span className="text-sm text-slate-500">{filtered.length} detail pajak ditemukan</span>
-            <input
-              type="search"
-              placeholder="Cari transaksi, pelanggan, tipe…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-72 rounded-xl border border-slate-200 px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-orange-300"
-            />
-          </div>
-        )}
-
+      <div className="space-y-6">
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-28 gap-3">
+          <div className="rounded-2xl border border-slate-100 bg-white shadow-sm flex flex-col items-center justify-center py-28 gap-3">
             <span className="loading loading-spinner loading-lg text-orange-600" />
             <p className="text-sm text-slate-400">Menghitung penerimaan pajak…</p>
           </div>
         ) : !hasRun ? (
-          <div className="flex flex-col items-center justify-center py-28 text-slate-400 gap-2">
+          <div className="rounded-2xl border border-slate-100 bg-white shadow-sm flex flex-col items-center justify-center py-28 text-slate-400 gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1" stroke="currentColor" className="size-16 text-slate-200 mb-2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m5.231 13.481L15 17.25m-4.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9ZM9.75 14.25l1.039 1.039" />
             </svg>
             <p className="font-semibold">Pilih periode lalu klik <span className="text-orange-600">Tampilkan Laporan</span></p>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="py-20 text-center text-slate-400 text-sm">Tidak ada data pajak pada periode ini.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3 text-left">Tanggal</th>
-                  <th className="px-4 py-3 text-left">Nomor Transaksi</th>
-                  <th className="px-4 py-3 text-left">Pelanggan</th>
-                  <th className="px-4 py-3 text-left">Produk / Layanan</th>
-                  <th className="px-4 py-3 text-left">Tipe Pajak</th>
-                  <th className="px-4 py-3 text-right">Tax Base (Subtotal)</th>
-                  <th className="px-4 py-3 text-right">Nominal Pajak</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {filtered.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="px-4 py-3.5 text-slate-500 text-xs whitespace-nowrap">{fmtDate(row.date)}</td>
-                    <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
-                      <span className="bg-slate-100 rounded px-1.5 py-0.5 border border-slate-200">{row.transactionNumber}</span>
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-800 font-medium truncate max-w-[150px]">{row.customerName}</td>
-                    <td className="px-4 py-3.5 text-slate-700 truncate max-w-[200px] text-xs">{row.productName}</td>
-                    <td className="px-4 py-3.5 font-semibold text-slate-700 text-xs">{row.taxName}</td>
-                    <td className="px-4 py-3.5 text-right font-mono text-slate-600 text-xs">{fmtMoney(row.subTotal)}</td>
-                    <td className="px-4 py-3.5 text-right font-mono font-bold text-emerald-600 text-xs">+{fmtMoney(row.taxAmount)}</td>
-                    <td className="px-4 py-3.5 text-right font-mono text-slate-500 text-xs">{row.taxInvoiceNumber === '' ? '-' : row.taxInvoiceNumber}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="rounded-2xl border border-slate-100 bg-white shadow-sm py-20 text-center text-slate-400 text-sm">
+            Tidak ada data pajak pada periode ini.
           </div>
+        ) : (
+          <>
+            {(!isSelectedTaxPPh || pphDisplayMode === 'all' || pphDisplayMode === 'credit') && (incomingPphItems.length > 0 || isSelectedTaxPPh) && (
+              <TaxSectionTable
+                title="PPh Credit"
+                subtitle=""
+                badgeColor="blue"
+                rows={incomingPphItems}
+                totalAmount={totalIncomingPph}
+                partyLabel="Pelanggan"
+                amountPrefix="-"
+                amountColor="text-blue-600"
+              />
+            )}
+
+            {(!isSelectedTaxPPh || pphDisplayMode === 'all' || pphDisplayMode === 'liability') && (outgoingPphItems.length > 0 || isSelectedTaxPPh) && (
+              <TaxSectionTable
+                title="PPh Liability"
+                subtitle=""
+                badgeColor="rose"
+                rows={outgoingPphItems}
+                totalAmount={totalOutgoingPph}
+                partyLabel="Vendor"
+                amountPrefix="-"
+                amountColor="text-rose-600"
+              />
+            )}
+
+            {!isSelectedTaxPPh && nonPphItems.length > 0 && (
+              <TaxSectionTable
+                title="Pajak Non-PPh (PPN / Lainnya)"
+                subtitle="Pajak pertambahan nilai atau pajak non-PPh lainnya dari transaksi penjualan & jasa"
+                badgeColor="emerald"
+                rows={nonPphItems}
+                totalAmount={totalNonPph}
+                partyLabel="Pelanggan"
+                amountPrefix="+"
+                amountColor="text-emerald-600"
+              />
+            )}
+          </>
         )}
       </div>
+    </div>
+  )
+}
+
+// ─── Tax Section Table Component ──────────────────────────────────────────────
+function TaxSectionTable({
+  title,
+  subtitle,
+  badgeColor,
+  rows,
+  totalAmount,
+  partyLabel,
+  amountPrefix,
+  amountColor,
+}: {
+  title: string
+  subtitle: string
+  badgeColor: 'blue' | 'rose' | 'emerald'
+  rows: TaxEntry[]
+  totalAmount: number
+  partyLabel: string
+  amountPrefix: string
+  amountColor: string
+}) {
+  const headerBadgeMap = {
+    blue: 'bg-blue-50 text-blue-700 border-blue-200',
+    rose: 'bg-rose-50 text-rose-700 border-rose-200',
+    emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 bg-slate-50/60">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-slate-800">{title}</h2>
+            <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${headerBadgeMap[badgeColor]}`}>
+              {rows.length} transaksi
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Subtotal Bagian Ini</p>
+          <p className={`text-lg font-bold font-mono ${amountColor}`}>{fmtMoney(totalAmount)}</p>
+        </div>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="py-10 text-center text-slate-400 text-sm">
+          Tidak ada data pada bagian ini untuk periode & filter yang dipilih.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3 text-left">Tanggal</th>
+                <th className="px-4 py-3 text-left">Nomor Transaksi</th>
+                <th className="px-4 py-3 text-left">{partyLabel}</th>
+                <th className="px-4 py-3 text-left">Produk / Layanan</th>
+                <th className="px-4 py-3 text-left">Tipe Pajak</th>
+                <th className="px-4 py-3 text-right">Tax Base (Subtotal)</th>
+                <th className="px-4 py-3 text-right">Nominal Pajak</th>
+                <th className="px-4 py-3 text-right">No. Faktur / Bupot</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {rows.map((row) => (
+                <tr key={row.id} className="hover:bg-slate-50 transition-colors">
+                  <td className="px-4 py-3.5 text-slate-500 text-xs whitespace-nowrap">{fmtDate(row.date)}</td>
+                  <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
+                    <span className="bg-slate-100 rounded px-1.5 py-0.5 border border-slate-200">{row.transactionNumber}</span>
+                    <span className="ml-1.5 text-[10px] text-slate-400">{row.source}</span>
+                  </td>
+                  <td className="px-4 py-3.5 text-slate-800 font-medium truncate max-w-[160px]">{row.customerName}</td>
+                  <td className="px-4 py-3.5 text-slate-700 truncate max-w-[200px] text-xs">{row.productName}</td>
+                  <td className="px-4 py-3.5 font-semibold text-slate-700 text-xs">{row.taxName}</td>
+                  <td className="px-4 py-3.5 text-right font-mono text-slate-600 text-xs">{fmtMoney(row.subTotal)}</td>
+                  <td className={`px-4 py-3.5 text-right font-mono font-bold text-xs ${amountColor}`}>
+                    {amountPrefix}{fmtMoney(row.taxAmount)}
+                  </td>
+                  <td className="px-4 py-3.5 text-right font-mono text-slate-500 text-xs">
+                    {row.taxInvoiceNumber === '' || !row.taxInvoiceNumber ? '-' : row.taxInvoiceNumber}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

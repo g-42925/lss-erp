@@ -231,7 +231,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               <SidebarItem href="/warehouse/movement">Shipping</SidebarItem>
               <SidebarItem href="/warehouse/new">New</SidebarItem>
               <SidebarItem href="/warehouse/receiving">Receiving</SidebarItem>
-              <SidebarItem href="/warehouse/alerts">Stock Alerts</SidebarItem>
             </ParentMenu>
 
             {/* Inventory */}

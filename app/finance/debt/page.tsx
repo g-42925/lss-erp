@@ -70,6 +70,7 @@ export default function Debt() {
   const relatedInvoicesRef = useRef<HTMLDialogElement>(null)
   const selectInvoicesRef = useRef<HTMLDialogElement>(null)
   const refundRef = useRef<HTMLDialogElement>(null)
+  const vendorPphRef = useRef<HTMLDialogElement>(null)
 
   const [filterType, setFilterType] = useState<FilterType>('barang')
   const [statusFilter, setStatusFilter] = useState<'unpaid' | 'paid'>('unpaid')
@@ -137,6 +138,24 @@ export default function Debt() {
   const [refundSubmitting, setRefundSubmitting] = useState(false)
 
   const priceComparisonRef = useRef<HTMLDialogElement>(null)
+
+  const [vendorPphDebt, setVendorPphDebt] = useState<any>(null)
+  const [vendorPphSubmitting, setVendorPphSubmitting] = useState(false)
+  const [vendorPphForm, setVendorPphForm] = useState({
+    enabled: true,
+    taxName: 'PPh',
+    taxValue: 0 as number | string,
+    taxBase: 0 as number | string,
+    taxAmount: 0 as number | string,
+    taxDate: getLocalDateTime().date,
+    taxInvoiceNumber: '',
+    alreadyRecordedInCashflow: false,
+    cashflowMethod: 'Cash' as 'Cash' | 'Bank',
+    cashflowBankAccountId: '',
+    cashflowDate: getLocalDateTime().date,
+    cashflowTime: getLocalDateTime().time,
+    cashflowNote: '',
+  })
 
   const [refundLogs, setRefundLogs] = useState<any[]>([])
   const [refundLogsLoading, setRefundLogsLoading] = useState(false)
@@ -274,6 +293,91 @@ export default function Debt() {
   }
 
   // ─── Open Pay Modal ──────────────────────────────────────────────────────────
+  function openVendorPph(debt: any) {
+    setVendorPphDebt(debt)
+    const baseAmount = Number(debt.baseVendorAmount ?? debt.originalDebt ?? debt.debt ?? 0)
+    const afterTaxAmount = Number(debt.totalVendorAmount ?? baseAmount)
+    const diffAmount = Math.max(0, Math.round(baseAmount - afterTaxAmount))
+    const pphTax = debt.vendor?.populatedTaxes?.find((t: any) => t.isPPh)
+    const existing = debt.vendorPphReport
+    const hasSaved = Boolean(existing && (existing.enabled || (existing.taxAmount ?? 0) > 0))
+
+    const defaultTaxName = hasSaved ? (existing.taxName || pphTax?.name || 'PPh') : (pphTax?.name || 'PPh')
+    const defaultNote = `PPh ${defaultTaxName} - Inv ${debt.invoiceNumber}${debt.vendor?.name ? ` (${debt.vendor.name})` : ''}`
+    const localNow = getLocalDateTime()
+
+    setVendorPphForm({
+      enabled: hasSaved ? Boolean(existing.enabled) : true,
+      taxName: defaultTaxName,
+      taxValue: hasSaved
+        ? (existing.taxValue ?? pphTax?.value ?? 0)
+        : (pphTax?.value ?? (baseAmount > 0 && diffAmount > 0 ? Number(((diffAmount / baseAmount) * 100).toFixed(2)) : 0)),
+      taxBase: hasSaved ? (existing.taxBase ?? baseAmount) : baseAmount,
+      taxAmount: hasSaved ? (existing.taxAmount ?? diffAmount) : diffAmount,
+      taxDate: hasSaved && existing.taxDate
+        ? new Date(existing.taxDate).toISOString().split('T')[0]
+        : (debt.date ? new Date(debt.date).toISOString().split('T')[0] : localNow.date),
+      taxInvoiceNumber: hasSaved ? (existing.taxInvoiceNumber || '') : '',
+      alreadyRecordedInCashflow: hasSaved ? Boolean(existing.alreadyRecordedInCashflow) : false,
+      cashflowMethod: hasSaved && existing.cashflowMethod === 'Bank' ? 'Bank' : 'Cash',
+      cashflowBankAccountId: hasSaved && existing.cashflowBankAccountId ? String(existing.cashflowBankAccountId) : '',
+      cashflowDate: hasSaved && existing.cashflowDate
+        ? new Date(existing.cashflowDate).toISOString().split('T')[0]
+        : localNow.date,
+      cashflowTime: hasSaved && existing.cashflowTime ? existing.cashflowTime : localNow.time,
+      cashflowNote: hasSaved && existing.cashflowNote ? existing.cashflowNote : defaultNote,
+    })
+    vendorPphRef.current?.showModal()
+  }
+
+  async function submitVendorPph() {
+    if (!vendorPphDebt) return
+    const taxAmountNum = Number(vendorPphForm.taxAmount) || 0
+    if (vendorPphForm.enabled && taxAmountNum <= 0) {
+      return alert('Nominal selisih pengurangan PPh harus lebih dari 0')
+    }
+    if (vendorPphForm.enabled && !vendorPphForm.alreadyRecordedInCashflow && vendorPphForm.cashflowMethod === 'Bank' && !vendorPphForm.cashflowBankAccountId) {
+      return alert('Pilih rekening bank untuk pencatatan cashflow')
+    }
+
+    setVendorPphSubmitting(true)
+    try {
+      const res = await fetch('/api/web/debt/vendor-pph', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceId: vendorPphDebt._id,
+          enabled: vendorPphForm.enabled,
+          taxName: vendorPphForm.taxName,
+          taxValue: Number(vendorPphForm.taxValue) || 0,
+          taxBase: Number(vendorPphForm.taxBase) || 0,
+          taxAmount: taxAmountNum,
+          taxDate: vendorPphForm.taxDate,
+          taxInvoiceNumber: vendorPphForm.taxInvoiceNumber,
+          alreadyRecordedInCashflow: vendorPphForm.alreadyRecordedInCashflow,
+          cashflowMethod: vendorPphForm.cashflowMethod,
+          cashflowBankAccountId: vendorPphForm.cashflowMethod === 'Bank' ? vendorPphForm.cashflowBankAccountId : null,
+          cashflowDate: vendorPphForm.cashflowDate,
+          cashflowTime: vendorPphForm.cashflowTime,
+          cashflowNote: vendorPphForm.cashflowNote,
+          userId,
+        }),
+      })
+      const data = await res.json()
+      if (!data.error) {
+        alert(data.message || 'Berhasil disimpan')
+        vendorPphRef.current?.close()
+        fetchDebts()
+      } else {
+        alert(data.message || 'Gagal menyimpan pengaturan PPh')
+      }
+    } catch (e: unknown) {
+      alert((e as Error).message)
+    } finally {
+      setVendorPphSubmitting(false)
+    }
+  }
+
   function openPay(debt: any) {
     const { date, time } = getLocalDateTime()
 
@@ -682,7 +786,7 @@ export default function Debt() {
 
   async function markAllAsPaid() {
     if (!vendorFilter || !monthFilter) return;
-    const unpaidDebts = debts.filter(d => remaining(d) > 0);
+    const unpaidDebts = debts.filter(d => remaining(d) > 0 && (filterType === 'vendor' || d.status === 'ordered'));
     if (unpaidDebts.length === 0) return alert("Tidak ada hutang yang belum lunas pada kriteria ini.");
 
     if (!confirm(`Yakin ingin melunasi ${unpaidDebts.length} tagihan secara bersamaan? (Pembayaran otomatis menggunakan Cash pada tanggal hari ini)`)) return;
@@ -1200,6 +1304,7 @@ export default function Debt() {
 
                           <th>Sudah Dibayar</th>
                           <th>Sisa</th>
+                          {filterType !== 'vendor' && <th>Status</th>}
                           <th>Aksi</th>
                         </tr>
                       </thead>
@@ -1270,7 +1375,13 @@ export default function Debt() {
                                 >
                                   {d.totalVendorAmount?.toLocaleString('id-ID')}
                                 </button>
-
+                                {d.vendorPphReport?.enabled && (
+                                  <div className="mt-1">
+                                    <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                      PPh Report: Rp {Number(d.vendorPphReport.taxAmount || 0).toLocaleString('id-ID')}
+                                    </span>
+                                  </div>
+                                )}
                               </td>
                             )}
                             <td>
@@ -1283,18 +1394,21 @@ export default function Debt() {
                             <td className="font-semibold text-red-700">
                               {remaining(d)?.toLocaleString('id-ID')}
                             </td>
+                            {filterType !== 'vendor' && (
+                              <td>{d.status || '-'}</td>
+                            )}
                             <td>
                               <div className="flex flex-row gap-1">
                                 {(() => {
-                                  const canPay = d.status === 'ordered'
+                                  const canPay = filterType === 'vendor' || d.status === 'ordered'
 
                                   return remaining(d) > 0 && canCreate('/finance/debt') && (
                                     <button
                                       className="btn btn-xs btn-primary"
                                       onClick={() => openPay(d)}
-                                      disabled={filterType === 'barang' && !canPay}
-                                      title={filterType === 'barang' && !canPay
-                                        ? 'Pembayaran hanya bisa dilakukan jika status approved dan sudah ordered'
+                                      disabled={!canPay}
+                                      title={!canPay
+                                        ? 'Pembayaran hanya bisa dilakukan jika status ordered'
                                         : undefined}
                                     >
                                       Bayar
@@ -1315,6 +1429,15 @@ export default function Debt() {
                                 >
                                   Refund log
                                 </button>
+                                {filterType === 'vendor' && (
+                                  <button
+                                    className={`btn btn-xs ${d.vendorPphReport?.enabled ? 'btn-warning' : 'btn-outline btn-warning'}`}
+                                    onClick={() => openVendorPph(d)}
+                                    title="Atur nilai selisih pengurangan PPh untuk Reports/Tax"
+                                  >
+                                    {d.vendorPphReport?.enabled ? 'PPh ✓' : 'Atur PPh'}
+                                  </button>
+                                )}
 
                               </div>
                             </td>
@@ -2648,6 +2771,261 @@ export default function Debt() {
             </div>
           </div>
         </dialog >
+
+        {/* ─── Vendor PPh Tax Report Modal ─── */}
+        <dialog id="vendor_pph_modal" ref={vendorPphRef} className="modal text-black">
+          <div className="modal-box w-11/12 max-w-xl">
+            <h3 className="font-bold text-lg mb-3 pb-2 border-b">
+              Atur PPh Hutang Vendor (Reports / Tax)
+            </h3>
+
+            {vendorPphDebt && (() => {
+              const baseVal = Number(vendorPphDebt.baseVendorAmount ?? vendorPphDebt.originalDebt ?? vendorPphDebt.debt ?? 0)
+              const afterVal = Number(vendorPphDebt.totalVendorAmount ?? baseVal)
+              const diffVal = Math.max(0, Math.round(baseVal - afterVal))
+              return (
+                <div className="bg-amber-50/60 border border-amber-200 rounded-lg p-4 mb-4 text-sm">
+                  <div className="flex justify-between mb-1">
+                    <span className="text-gray-600">No. Invoice:</span>
+                    <span className="font-semibold">{vendorPphDebt.invoiceNumber}</span>
+                  </div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-gray-600">Vendor:</span>
+                    <span className="font-semibold">{vendorPphDebt.vendor?.name || '-'}</span>
+                  </div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-gray-600">Nominal Awal:</span>
+                    <span className="font-mono">Rp {baseVal.toLocaleString('id-ID')}</span>
+                  </div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-gray-600">Total Setelah Pajak:</span>
+                    <span className="font-mono">Rp {afterVal.toLocaleString('id-ID')}</span>
+                  </div>
+                  <div className="flex justify-between pt-1.5 mt-1.5 border-t border-amber-200">
+                    <span className="font-semibold text-amber-800">Selisih Pengurangan:</span>
+                    <span className="font-mono font-bold text-amber-800">Rp {diffVal.toLocaleString('id-ID')}</span>
+                  </div>
+                </div>
+              )
+            })()}
+
+            <div className="flex flex-col gap-3">
+              <label className="flex items-center gap-3 cursor-pointer p-3 rounded-lg border border-gray-200 hover:bg-gray-50">
+                <input
+                  type="checkbox"
+                  className="checkbox checkbox-warning checkbox-sm"
+                  checked={vendorPphForm.enabled}
+                  onChange={e => setVendorPphForm(prev => ({ ...prev, enabled: e.target.checked }))}
+                />
+                <div>
+                  <div className="font-semibold text-sm">Tampilkan di Reports/Tax</div>
+                  <div className="text-xs text-gray-500">
+                    Masuk ke bagian &ldquo;PPh — Pembayaran Kita ke Pihak Lain Berkurang&rdquo;
+                  </div>
+                </div>
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-semibold text-gray-600">Jenis / Nama PPh</label>
+                  <input
+                    type="text"
+                    className="input input-bordered input-sm w-full"
+                    placeholder="Contoh: PPh 23"
+                    value={vendorPphForm.taxName}
+                    onChange={e => setVendorPphForm(prev => ({ ...prev, taxName: e.target.value }))}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-semibold text-gray-600">Persentase PPh (%)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="input input-bordered input-sm w-full"
+                    value={vendorPphForm.taxValue}
+                    onChange={e => {
+                      const pct = Number(e.target.value) || 0
+                      const base = Number(vendorPphForm.taxBase) || 0
+                      setVendorPphForm(prev => ({
+                        ...prev,
+                        taxValue: e.target.value,
+                        taxAmount: base > 0 && pct > 0 ? Math.round((base * pct) / 100) : prev.taxAmount
+                      }))
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-semibold text-gray-600">Tax Base (Nominal Awal)</label>
+                  <NumericFormat
+                    thousandSeparator="."
+                    decimalSeparator=","
+                    className="input input-bordered input-sm w-full"
+                    value={vendorPphForm.taxBase}
+                    onValueChange={(vals) => {
+                      setVendorPphForm(prev => ({ ...prev, taxBase: vals.floatValue ?? 0 }))
+                    }}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-semibold text-gray-600">Nominal Selisih Pengurangan (PPh)</label>
+                  <NumericFormat
+                    thousandSeparator="."
+                    decimalSeparator=","
+                    className="input input-bordered input-sm w-full font-semibold"
+                    value={vendorPphForm.taxAmount}
+                    onValueChange={(vals) => {
+                      setVendorPphForm(prev => ({ ...prev, taxAmount: vals.floatValue ?? 0 }))
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-semibold text-gray-600">Tanggal Laporan Pajak</label>
+                  <input
+                    type="date"
+                    className="input input-bordered input-sm w-full"
+                    value={vendorPphForm.taxDate}
+                    onChange={e => setVendorPphForm(prev => ({ ...prev, taxDate: e.target.value }))}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-semibold text-gray-600">No. Bukti Potong (Opsional)</label>
+                  <input
+                    type="text"
+                    className="input input-bordered input-sm w-full"
+                    placeholder="Contoh: BUPOT-001"
+                    value={vendorPphForm.taxInvoiceNumber}
+                    onChange={e => setVendorPphForm(prev => ({ ...prev, taxInvoiceNumber: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              {vendorPphForm.enabled && (
+                <div className="mt-2 pt-3 border-t border-gray-200 flex flex-col gap-3">
+                  <label className="flex items-start gap-3 cursor-pointer p-3 rounded-lg border border-gray-200 hover:bg-gray-50">
+                    <input
+                      type="checkbox"
+                      className="checkbox checkbox-primary checkbox-sm mt-0.5"
+                      checked={vendorPphForm.alreadyRecordedInCashflow}
+                      onChange={e => setVendorPphForm(prev => ({ ...prev, alreadyRecordedInCashflow: e.target.checked }))}
+                    />
+                    <div>
+                      <div className="font-semibold text-sm">Sudah dicatat manual di Cashflow</div>
+                      <div className="text-xs text-gray-500">
+                        Centang jika sudah dicatat manual. Jika tidak dicentang, sistem akan mencatat otomatis ke Cashflow.
+                      </div>
+                    </div>
+                  </label>
+
+                  {!vendorPphForm.alreadyRecordedInCashflow && (
+                    <div className="bg-blue-50/50 border border-blue-200 rounded-lg p-3.5 flex flex-col gap-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                          Pencatatan Cashflow
+                        </span>
+                        {vendorPphDebt?.vendorPphReport?.cashflowId && (
+                          <span className="text-[11px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-medium">
+                            Memperbarui catatan Cashflow yang ada
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-xs font-semibold text-gray-600">Metode Pembayaran</label>
+                          <select
+                            className="select select-bordered select-sm w-full"
+                            value={vendorPphForm.cashflowMethod}
+                            onChange={e => setVendorPphForm(prev => ({
+                              ...prev,
+                              cashflowMethod: e.target.value as 'Cash' | 'Bank',
+                              cashflowBankAccountId: e.target.value === 'Cash' ? '' : prev.cashflowBankAccountId,
+                            }))}
+                          >
+                            <option value="Cash">Cash</option>
+                            <option value="Bank">Bank</option>
+                          </select>
+                        </div>
+
+                        {vendorPphForm.cashflowMethod === 'Bank' && (
+                          <div className="flex flex-col gap-1">
+                            <label className="text-xs font-semibold text-gray-600">Rekening Bank</label>
+                            <select
+                              className="select select-bordered select-sm w-full"
+                              value={vendorPphForm.cashflowBankAccountId}
+                              onChange={e => setVendorPphForm(prev => ({ ...prev, cashflowBankAccountId: e.target.value }))}
+                            >
+                              <option value="">-- Pilih Rekening Bank --</option>
+                              {bankAccountFn.result?.map((bank: any) => (
+                                <option key={bank._id} value={bank._id}>
+                                  {bank.bank} - {bank.accountNumber} ({bank.accountName})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-xs font-semibold text-gray-600">Tanggal Cashflow</label>
+                          <input
+                            type="date"
+                            className="input input-bordered input-sm w-full"
+                            value={vendorPphForm.cashflowDate}
+                            onChange={e => setVendorPphForm(prev => ({ ...prev, cashflowDate: e.target.value }))}
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-xs font-semibold text-gray-600">Waktu Cashflow</label>
+                          <input
+                            type="time"
+                            className="input input-bordered input-sm w-full"
+                            value={vendorPphForm.cashflowTime}
+                            onChange={e => setVendorPphForm(prev => ({ ...prev, cashflowTime: e.target.value }))}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label className="text-xs font-semibold text-gray-600">Keterangan Cashflow (Custom)</label>
+                        <input
+                          type="text"
+                          className="input input-bordered input-sm w-full"
+                          placeholder="Masukkan keterangan pencatatan cashflow"
+                          value={vendorPphForm.cashflowNote}
+                          onChange={e => setVendorPphForm(prev => ({ ...prev, cashflowNote: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="modal-action">
+              <button
+                className="btn btn-sm"
+                onClick={() => vendorPphRef.current?.close()}
+                disabled={vendorPphSubmitting}
+              >
+                Batal
+              </button>
+              <button
+                className="btn btn-sm btn-warning"
+                onClick={submitVendorPph}
+                disabled={vendorPphSubmitting}
+              >
+                {vendorPphSubmitting ? <span className="loading loading-spinner loading-xs" /> : 'Simpan Pengaturan PPh'}
+              </button>
+            </div>
+          </div>
+        </dialog>
 
       </div >
     </>

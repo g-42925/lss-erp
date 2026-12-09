@@ -106,6 +106,23 @@ const invoiceSchema = new mongoose.Schema({
     default: 0
   },
 
+  vendorPphReport: {
+    enabled: { type: Boolean, default: false },
+    taxName: { type: String, default: '' },
+    taxValue: { type: Number, default: 0 },
+    taxBase: { type: Number, default: 0 },
+    taxAmount: { type: Number, default: 0 },
+    taxDate: { type: Date },
+    taxInvoiceNumber: { type: String, default: '' },
+    alreadyRecordedInCashflow: { type: Boolean, default: false },
+    cashflowId: { type: mongoose.Schema.Types.ObjectId, ref: 'Cashflow' },
+    cashflowMethod: { type: String, default: 'Cash' },
+    cashflowBankAccountId: { type: mongoose.Schema.Types.ObjectId },
+    cashflowDate: { type: Date },
+    cashflowTime: { type: String, default: '' },
+    cashflowNote: { type: String, default: '' },
+  },
+
   unavailable: {
     type: Number,
     min: 0
@@ -140,6 +157,7 @@ const invoiceSchema = new mongoose.Schema({
   },
   vendorId: {
     type: mongoose.Schema.Types.ObjectId,
+    ref: 'Vendor',
   },
   description: {
     type: String

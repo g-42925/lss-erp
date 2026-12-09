@@ -70,10 +70,10 @@ function OrderContent() {
   const [customerName, setCustomerName] = useState<string>("")
   const [customerAddress, setCustomerAddress] = useState<string>("")
   const [debt, setDebt] = useState<string>('no')
-  const [payTerm, setPayTerm] = useState<string>(new Date().toISOString().split('T')[0])
+  const [payTerm, setPayTerm] = useState<string>('')
   const [payAmt, setPayAmt] = useState<number>(0)
   const [paymentMethod, setPaymentMethod] = useState<string>('cash')
-  const [pickupDate, setPickupDate] = useState<string>(new Date().toISOString().split('T')[0])
+  const [pickupDate, setPickupDate] = useState<string>('')
   const [attachment, setAttachment] = useState<File | null>(null)
   const [contract, setContract] = useState<File | null>(null)
   const [attachmentFileName, setAttachmentFileName] = useState<string>("")
@@ -86,15 +86,25 @@ function OrderContent() {
 
   const newOrderForm = useForm<any>({
     defaultValues: {
-      payTerm: payTerm,
-      pickupDate: pickupDate,
+      payTerm: '',
+      pickupDate: '',
       debt: 'no',
     }
   })
 
+  useEffect(() => {
+    const today = new Date().toISOString().split('T')[0]
+    setPayTerm((prev) => prev || today)
+    setPickupDate((prev) => prev || today)
+    newOrderForm.setValue('payTerm', today)
+    newOrderForm.setValue('pickupDate', today)
+  }, [])
+
 
   const watchDebt = newOrderForm.watch('debt')
   const watchProduct = newOrderForm.watch('product')
+  const watchWarehouseId = newOrderForm.watch('warehouseId')
+  const watchBatchId = newOrderForm.watch('batchId')
 
 
 
@@ -113,19 +123,22 @@ function OrderContent() {
   }
 
   function getCartItemUnitPrice(c: any): number {
-    if (c.unitPrice !== undefined) return Number(c.unitPrice) || 0
+    if (c.unitPrice !== undefined && Number(c.unitPrice) > 0) return Number(c.unitPrice)
     const pid = getCartItemId(c)
     if (pid) {
       const p = getProductsFn?.result?.find((prod: any) => prod._id === pid)
       if (p) {
-        return Number((p.conversionValue && Number(p.conversionValue) > 0) ? (p.smallestUnitPrice || (Number(p.sellingPrice) / Number(p.conversionValue))) : p.sellingPrice) || 0
+        const factor = Number(p.ftb?.factorToBase) || Number(p.conversionValue) || 0
+        const pPrice = Number(factor > 0 ? (p.smallestUnitPrice || (Number(p.sellingPrice) / factor)) : p.sellingPrice) || 0
+        if (pPrice > 0) return pPrice
       }
     }
-    return Number(c.product?.split('/')[3]) || 0
+    const splitPrice = Number(c.product?.split('/')[3]) || 0
+    if (splitPrice > 0) return splitPrice
+    return Number(c.unitCost) || 0
   }
 
   function getCartItemGross(c: any): number {
-    if (c.hasCustomPayAmount) return Number(c.payAmount) || 0
     const price = getCartItemUnitPrice(c)
     const qty = Number(c.qty) || 0
     return price * qty
@@ -133,9 +146,8 @@ function OrderContent() {
 
   function getCartItemNet(c: any): number {
     const gross = getCartItemGross(c)
-    if (c.hasCustomPayAmount) return gross
     const qty = Number(c.qty) || 0
-    if (c.discountType === 'percent') {
+    if (c.discountType === 'percent' || c.discountType === 'percentage') {
       const _discount = Number(c.discountValue) || 0
       return Math.max(0, gross - ((_discount / 100) * gross))
     }
@@ -146,46 +158,82 @@ function OrderContent() {
     return gross
   }
 
+  function getCartItemSubTotal(c: any): number {
+    const net = getCartItemNet(c)
+    const itemTax = (c.taxes || []).reduce(
+      (tSum: number, t: any) => tSum + net * ((Number(t.taxValue) || 0) / 100),
+      0
+    )
+    return net + itemTax
+  }
+
+  function getOrderDiscountAmount(cart: any[], d: string): number {
+    const totalNet = cart.reduce((sum, c) => sum + getCartItemNet(c), 0)
+    const parsedD = parseFloat(d) || 0
+    if (d.includes("%")) {
+      return Math.round(totalNet * (parsedD / 100))
+    }
+    return Math.round(parsedD)
+  }
+
+  function getItemTaxableAmount(c: any, cartItems: any[] = cart, d: string = discount): number {
+    const itemNet = getCartItemNet(c)
+    const totalNet = cartItems.reduce((sum, item) => sum + getCartItemNet(item), 0)
+    if (totalNet <= 0) return 0
+    const orderSubtotal = getSubTotal(cartItems, d)
+    return Math.max(0, itemNet * (orderSubtotal / totalNet))
+  }
+
+  function resolveProductTaxes(prodObj: any): Array<{ taxName: string; taxValue: number; taxType: 'exclusive' | 'inclusive' }> {
+    const applicableTax = String(prodObj?.applicableTax || '').trim()
+    const sPTT = String(prodObj?.sellingPriceTaxType || '').trim().toLowerCase()
+    if (!applicableTax || applicableTax.toLowerCase() === 'none' || applicableTax.toLowerCase() === 'no') {
+      return []
+    }
+    const taxType: 'exclusive' | 'inclusive' =
+      (sPTT === 'exclusive' || sPTT === 'excluded') ? 'exclusive' : 'inclusive'
+
+    const taxesList: any[] = Array.isArray(getTaxesFn?.result) ? getTaxesFn.result : []
+    const lower = applicableTax.toLowerCase()
+    let matched: any = undefined
+
+    if (lower === 'ppn12') {
+      matched = taxesList.find((t: any) => /ppn.*12|12.*ppn/i.test(String(t.name || '')) || Number(t.value) === 12)
+      if (!matched) {
+        return [{ taxName: 'PPN 12%', taxValue: 12, taxType }]
+      }
+    } else if (lower === 'ppn' || lower === 'ppn11') {
+      matched = taxesList.find((t: any) => (/ppn/i.test(String(t.name || '')) && !/12/.test(String(t.name || ''))) || Number(t.value) === 11)
+      if (!matched) {
+        return [{ taxName: 'PPN 11%', taxValue: 11, taxType }]
+      }
+    } else {
+      matched = taxesList.find((t: any) => new RegExp(applicableTax, 'i').test(String(t.name || '')))
+    }
+
+    if (!matched) return []
+    return [{ taxName: matched.name, taxValue: Number(matched.value) || 0, taxType }]
+  }
+
+  function calcItemTaxAmount(taxableAmount: number, t: any): number {
+    const rate = Number(t?.taxValue) || 0
+    if (rate <= 0 || taxableAmount <= 0) return 0
+    if (t?.taxType === 'inclusive') {
+      return taxableAmount * (rate / (100 + rate))
+    }
+    return taxableAmount * (rate / 100)
+  }
+
   const orderTaxesSummary = useMemo(() => {
     const summary: Record<string, number> = {};
 
-    const subtotals = cart.map((c) => getCartItemNet(c))
-
-    const totalSubtotal = subtotals.reduce((a, b) => a + b, 0)
-    const discountNum = parseFloat(discount) || 0
-
-    cart.forEach((c, idx) => {
+    cart.forEach((c) => {
       if (!c.taxes || c.taxes.length === 0) return;
 
-      let taxableAmount = 0;
-      const cSubtotal = subtotals[idx];
-
-      if (cart.length === 1) {
-        if (discount.includes("%")) {
-          taxableAmount = totalSubtotal - (totalSubtotal * (discountNum / 100));
-        }
-        else {
-          taxableAmount = totalSubtotal - discountNum;
-        }
-      }
-      else {
-        if (discount.includes("%")) {
-          taxableAmount = cSubtotal - (cSubtotal * (discountNum / 100));
-        }
-        else {
-          let proportion = 0;
-          if (totalSubtotal !== 0) {
-            proportion = cSubtotal / totalSubtotal;
-          }
-          const proportionValue = discountNum * proportion;
-          taxableAmount = cSubtotal - proportionValue;
-        }
-      }
-
-      taxableAmount = Math.max(0, taxableAmount);
+      const taxableAmount = getItemTaxableAmount(c, cart, discount);
 
       c.taxes.forEach((t: any) => {
-        const taxAmt = taxableAmount * (t.taxValue / 100);
+        const taxAmt = calcItemTaxAmount(taxableAmount, t);
         if (!summary[t.taxName]) summary[t.taxName] = 0;
         summary[t.taxName] += taxAmt;
       });
@@ -198,72 +246,82 @@ function OrderContent() {
     return orderTaxesSummary.reduce((a, b) => a + b.taxValue, 0);
   }, [orderTaxesSummary])
 
-  const _total = useMemo(() => {
-    const subTotal = getSubTotal(cart)
-    const totalDiscount = getTotalDiscount(cart, discount)
-    return Math.max(0, subTotal - totalDiscount + tax)
-  }, [discount, cart, tax])
-
-  const total = useMemo(() => {
-    const subTotal = getSubTotal(cart)
-    const totalDiscount = getTotalDiscount(cart, discount)
-    return Math.max(0, subTotal - totalDiscount + tax)
-  }, [discount, cart, tax])
-
-  const payAmount = useMemo(() => tax > 0 ? total : _total
-    , [total, _total])
+  const exclusiveTax = useMemo(() => {
+    const summary: Record<string, number> = {};
+    cart.forEach((c) => {
+      if (!c.taxes || c.taxes.length === 0) return;
+      const taxableAmount = getItemTaxableAmount(c, cart, discount);
+      c.taxes.forEach((t: any) => {
+        if (t?.taxType === 'inclusive') return;
+        const taxAmt = calcItemTaxAmount(taxableAmount, t);
+        if (!summary[t.taxName]) summary[t.taxName] = 0;
+        summary[t.taxName] += taxAmt;
+      });
+    });
+    return Object.values(summary).reduce((a, b) => a + Math.round(b), 0);
+  }, [discount, cart])
 
   const hasAnyCustomPayAmount = useMemo(() => cart.some((c) => c.hasCustomPayAmount), [cart])
 
   const computedPayAmount = useMemo(() => {
     if (!hasAnyCustomPayAmount) return 0
 
-    const subtotals = cart.map((c) => {
-      const price = getCartItemUnitPrice(c)
-      const qty = Number(c.qty) || 0
-      if (c.discountType === 'percent') {
-        const _discount = Number(c.discountValue) || 0
-        return (price * qty) - ((_discount / 100) * (price * qty))
-      }
-      if (c.discountType === 'fixed') {
-        const _discount = (Number(c.discountValue) || 0) * qty
-        return (price * qty) - _discount
-      }
-      return price * qty
-    })
-
-    const totalSubtotal = subtotals.reduce((a, b) => a + b, 0)
-    const discountNum = parseFloat(discount) || 0
-
     return Math.round(
-      cart.reduce((sum, c, idx) => {
+      cart.reduce((sum, c) => {
         if (c.hasCustomPayAmount) {
           return sum + (Number(c.payAmount) || 0)
         }
         if (debt === 'yes') {
           return sum
         }
-        const cSubtotal = subtotals[idx]
-        let afterOrderDiscount = cSubtotal
-        if (cart.length === 1) {
-          afterOrderDiscount = discount.includes('%')
-            ? totalSubtotal - (totalSubtotal * (discountNum / 100))
-            : totalSubtotal - discountNum
-        } else if (discount.includes('%')) {
-          afterOrderDiscount = cSubtotal - (cSubtotal * (discountNum / 100))
-        } else {
-          const proportion = totalSubtotal !== 0 ? cSubtotal / totalSubtotal : 0
-          afterOrderDiscount = cSubtotal - (discountNum * proportion)
-        }
-        afterOrderDiscount = Math.max(0, afterOrderDiscount)
+        const afterOrderDiscount = getItemTaxableAmount(c, cart, discount)
         const itemTax = (c.taxes || []).reduce(
-          (tSum: number, t: any) => tSum + Math.round(afterOrderDiscount * (t.taxValue / 100)),
+          (tSum: number, t: any) => tSum + (t?.taxType === 'inclusive' ? 0 : Math.round(calcItemTaxAmount(afterOrderDiscount, t))),
           0
         )
         return sum + afterOrderDiscount + itemTax
       }, 0)
     )
   }, [cart, discount, debt, hasAnyCustomPayAmount])
+
+  const _total = useMemo(() => {
+    return Math.max(0, Math.round(getSubTotal(cart, discount) + exclusiveTax))
+  }, [discount, cart, exclusiveTax])
+
+  const total = useMemo(() => {
+    return Math.max(0, Math.round(getSubTotal(cart, discount) + exclusiveTax))
+  }, [discount, cart, exclusiveTax])
+
+  const payAmount = useMemo(() => tax > 0 ? total : _total
+    , [total, _total])
+
+  const cartSummary = useMemo(() => {
+    const totalItemQty = cart.reduce((sum, c) => sum + (Number(c.qty) || 0), 0)
+    const totalModal = Math.round(
+      cart.reduce((sum, c) => sum + Number(c.totalCost ?? (Number(c.unitCost || 0) * Number(c.qty || 0))), 0)
+    )
+    const totalItem = Math.round(cart.reduce((sum, c) => sum + getCartItemGross(c), 0))
+    const totalDiscount = getTotalDiscount(cart, discount)
+    const subtotal = Math.max(0, Math.round(totalItem - totalDiscount))
+    const dpp = subtotal
+    const totalTax = tax
+    const grandTotal = Math.max(0, Math.round(dpp + exclusiveTax))
+    const sellingPrice = Math.max(0, Math.round(grandTotal - totalTax))
+    const profit = sellingPrice - totalModal
+
+    return {
+      totalItemQty,
+      totalModal,
+      totalItem,
+      subtotal,
+      totalDiscount,
+      dpp,
+      totalTax,
+      total: grandTotal,
+      sellingPrice,
+      profit,
+    }
+  }, [cart, discount, tax, exclusiveTax])
 
 
   const getCustomersFn = useFetch<any, any>({
@@ -639,14 +697,54 @@ function OrderContent() {
     return Math.round(selectedProductObj.unitCostStock || 0)
   }, [selectedProductObj])
 
+  const availableBatches = useMemo(() => {
+    if (!watchWarehouseId || !getDSaleStockFn?.result) return []
+    const wh = getDSaleStockFn.result.find((w: any) => String(w._id) === String(watchWarehouseId))
+    return (wh?.batches || []).filter((b: any) => Number(b.freeQty ?? (b.accumulative - b.outQty - (b.reserved || 0))) > 0)
+  }, [watchWarehouseId, getDSaleStockFn?.result])
+
+  const groupedPoBatches = useMemo(() => {
+    const map = new Map<string, { key: string; unitCost: number | null; totalFreeQty: number; batchIds: string[]; poNumbers: string[] }>()
+    for (const b of availableBatches) {
+      const freeQty = Number(b.freeQty ?? (b.accumulative - b.outQty - (b.reserved || 0)))
+      const costVal = b.unitCost !== undefined && b.unitCost !== null ? Number(b.unitCost) : null
+      const key = `cost:${costVal !== null ? costVal : 'none'}`
+      const poLabel = b.purchaseOrderNumber || b.batchNumber
+      const existing = map.get(key)
+      if (existing) {
+        existing.totalFreeQty += freeQty
+        existing.batchIds.push(b._id)
+        if (poLabel && !existing.poNumbers.includes(poLabel)) {
+          existing.poNumbers.push(poLabel)
+        }
+      } else {
+        map.set(key, {
+          key,
+          unitCost: costVal,
+          totalFreeQty: freeQty,
+          batchIds: [b._id],
+          poNumbers: poLabel ? [poLabel] : [],
+        })
+      }
+    }
+    return Array.from(map.values())
+  }, [availableBatches])
+
+  const selectedBatchGroup = useMemo(() => {
+    if (!watchBatchId || groupedPoBatches.length === 0) return null
+    return groupedPoBatches.find((g) => g.key === String(watchBatchId)) || null
+  }, [watchBatchId, groupedPoBatches])
+
   useEffect(() => {
     if (selectedProductObj?.isUncertainCost) {
-      newOrderForm.setValue('overrideUnitCost', selectedProductAvgCost > 0 ? String(selectedProductAvgCost) : '')
+      if (groupedPoBatches.length === 1 && !watchBatchId) {
+        newOrderForm.setValue('batchId', groupedPoBatches[0].key)
+      }
     } else {
-      newOrderForm.setValue('overrideUnitCost', '')
+      newOrderForm.setValue('batchId', '')
     }
     newOrderForm.setValue('itemPayAmount', '')
-  }, [selectedProductObj, selectedProductAvgCost])
+  }, [selectedProductObj, groupedPoBatches, watchBatchId])
 
   const getTaxesFn = useFetch<any[], any>({
     url: '',
@@ -763,30 +861,17 @@ function OrderContent() {
 
     const name = prodObj.productName
     const limit = directSellMode ? (prodObj.remain ?? 0) : (prodObj.allocated ?? 0)
-    const unitPrice = Number((prodObj.conversionValue && Number(prodObj.conversionValue) > 0)
-      ? (prodObj.smallestUnitPrice || (Number(prodObj.sellingPrice) / Number(prodObj.conversionValue)))
+    const factor = Number(prodObj.ftb?.factorToBase) || Number(prodObj.conversionValue) || 0
+    const unitPrice = Number(factor > 0
+      ? (prodObj.smallestUnitPrice || (Number(prodObj.sellingPrice) / factor))
       : prodObj.sellingPrice) || 0
     const discountType = prodObj.discountType || 'none'
-    const discountValue = Number(prodObj.discountValue) || 0
-    const applicableTax = prodObj.applicableTax
-    const sPTT = prodObj.sellingPriceTaxType
+    const rawDiscountValue = Number(prodObj.discountValue) || 0
+    const discountValue = (discountType === 'fixed' && factor > 0)
+      ? rawDiscountValue / factor
+      : rawDiscountValue
 
-    const tax = applicableTax
-      ? getTaxesFn?.result?.find((t: any) => new RegExp(applicableTax, 'i').test(t.name))
-      : undefined;
-
-    const taxes = []
-
-    if (sPTT === "exclusive" && tax) {
-      taxes.push(
-        ...[tax].map((t: any) => {
-          return {
-            taxName: t.name,
-            taxValue: t.value
-          }
-        })
-      )
-    }
+    const taxes = resolveProductTaxes(prodObj)
 
     const prodTotalQty = (prodObj?.remain || 0) + (prodObj?.allocated || 0)
     const avgCost = prodTotalQty > 0 && prodObj?.stockValue
@@ -795,27 +880,12 @@ function OrderContent() {
 
     let unitCost = avgCost
     let isCostOverridden = false
+    let customUnitPrice: number | undefined = undefined
     let itemPayAmount: number | undefined = undefined
     let hasCustomPayAmount = false
-    if (prodObj?.isUncertainCost) {
-      const parsedOverride = Number(data.overrideUnitCost)
-      if (data.overrideUnitCost === undefined || data.overrideUnitCost === '' || Number.isNaN(parsedOverride) || parsedOverride < 0) {
-        alert('Produk ini memiliki harga modal tidak pasti. Harap masukkan harga modal per unit yang valid.')
-        return
-      }
-      unitCost = parsedOverride
-      isCostOverridden = true
-
-      if (data.itemPayAmount !== undefined && data.itemPayAmount !== '') {
-        const parsedItemPay = Number(data.itemPayAmount)
-        if (Number.isNaN(parsedItemPay) || parsedItemPay < 0) {
-          alert('Masukkan nominal pembayaran spesifik produk yang valid.')
-          return
-        }
-        itemPayAmount = parsedItemPay
-        hasCustomPayAmount = true
-      }
-    }
+    let selectedBatchId: string | undefined = undefined
+    let selectedBatchIds: string[] | undefined = undefined
+    let selectedPoNumber: string | undefined = undefined
 
     const qtyNum = parseInt(data.qty) || 0
     if (qtyNum <= 0) {
@@ -823,14 +893,53 @@ function OrderContent() {
       return
     }
 
+    if (prodObj?.isUncertainCost) {
+      if (groupedPoBatches.length > 0) {
+        const chosenGroup = groupedPoBatches.find((g) => g.key === String(data.batchId))
+        if (!chosenGroup) {
+          alert('Harap pilih harga Purchase Order (PO) yang akan dijual.')
+          return
+        }
+        if (qtyNum > chosenGroup.totalFreeQty) {
+          alert(`Stok pada harga PO ${chosenGroup.poNumbers.join(', ')} hanya tersisa ${chosenGroup.totalFreeQty}.`)
+          return
+        }
+        selectedBatchId = chosenGroup.batchIds[0]
+        selectedBatchIds = chosenGroup.batchIds
+        selectedPoNumber = chosenGroup.poNumbers.join(', ')
+        unitCost = chosenGroup.unitCost !== null ? chosenGroup.unitCost : avgCost
+        isCostOverridden = true
+      } else {
+        unitCost = avgCost
+        isCostOverridden = true
+      }
+
+      const rawItemPay = data.itemPayAmount
+      const parsedItemPay = Number(rawItemPay)
+      if (rawItemPay === undefined || rawItemPay === '' || Number.isNaN(parsedItemPay) || parsedItemPay <= 0) {
+        alert('Harga jual wajib diisi dan tidak boleh kosong atau 0.')
+        return
+      }
+      customUnitPrice = parsedItemPay
+      itemPayAmount = parsedItemPay * qtyNum
+      hasCustomPayAmount = true
+    }
+
+    const resolvedUnitPrice = prodObj?.isUncertainCost && customUnitPrice !== undefined
+      ? customUnitPrice
+      : (unitPrice > 0 ? unitPrice : 0)
+
     const item = {
       product: _id,
       productId: _id,
       productName: name,
-      unitPrice,
+      unitPrice: resolvedUnitPrice,
       qty: qtyNum,
       batches: data.batches,
-      price: qtyNum * unitPrice,
+      batchId: selectedBatchId,
+      batchIds: selectedBatchIds,
+      purchaseOrderNumber: selectedPoNumber,
+      price: qtyNum * resolvedUnitPrice,
       discountType,
       discountValue,
       taxes,
@@ -848,7 +957,7 @@ function OrderContent() {
       alert('stock not enough')
     }
     else {
-      const index = cart.findIndex(c => getCartItemId(c) === _id)
+      const index = cart.findIndex(c => getCartItemId(c) === _id && (c.purchaseOrderNumber || '') === (selectedPoNumber || '') && (c.batchId || '') === (selectedBatchId || ''))
 
       if (index !== -1) {
         const newCart = [...cart]
@@ -907,8 +1016,15 @@ function OrderContent() {
   }
 
   async function onProdChg(e: any) {
+    newOrderForm.setValue('warehouseId', '')
+    newOrderForm.setValue('batchId', '')
+    const prodId = String(e.target.value || '').split('/')[0]
+    if (!prodId || prodId === 'Available Product:') return
     const locationId = useAuth.getState().locationId;
-    const url = `/api/web/csale?&prod=${e.target.value.split('/')[0]}&locationId=${locationId}`
+    const locQuery = locationId && locationId !== 'null' && locationId !== 'undefined'
+      ? `&locationId=${locationId}`
+      : ''
+    const url = `/api/web/csale?prod=${prodId}${locQuery}`
 
     getDSaleStockFn.fn(url, JSON.stringify({}), result => { })
   }
@@ -931,40 +1047,28 @@ function OrderContent() {
 
   function getTotalDiscount(cart: any[], d: string) {
     const itemDiscounts = cart.map((c) => {
-      if (c.hasCustomPayAmount) return 0
       const gross = getCartItemGross(c)
       const qty = Number(c.qty) || 0
-      if (c.discountType === 'percent') {
+      if (c.discountType === 'percent' || c.discountType === 'percentage') {
         const disc = Number(c.discountValue) || 0
         return (disc / 100) * gross
       }
-
       if (c.discountType === 'fixed') {
         const disc = Number(c.discountValue) || 0
         return disc * qty
       }
-
       return 0
     })
 
-    const subtotals = cart.map((c) => getCartItemNet(c))
-
-    const total = subtotals.reduce((a, b) => a + b, 0)
     const _discount = itemDiscounts.reduce((a, b) => a + b, 0)
-    const parsedD = parseFloat(d) || 0
-
-    if (d.includes("%")) {
-      return Math.round(_discount + (total * (parsedD / 100)))
-    }
-    else {
-      return Math.round(_discount + parsedD)
-    }
+    const orderDiscount = getOrderDiscountAmount(cart, d)
+    return Math.round(_discount + orderDiscount)
   }
 
-  function getSubTotal(cart: any[]) {
-    const prices = cart.map((c) => getCartItemGross(c))
-
-    return Math.round(prices.reduce((a, b) => a + b, 0))
+  function getSubTotal(cart: any[], d: string = discount) {
+    const totalNet = cart.reduce((sum, c) => sum + getCartItemNet(c), 0)
+    const orderDiscount = getOrderDiscountAmount(cart, d)
+    return Math.max(0, Math.round(totalNet - orderDiscount))
   }
 
   function generateId() {
@@ -975,49 +1079,17 @@ function OrderContent() {
   function done(fDiscount: number) {
     const discountType = discount.includes("%") ? 'percent' : 'fixed'
     const _payAmt = payAmt > 0 ? payAmt : (hasAnyCustomPayAmount ? computedPayAmount : 0)
-    const discountNum = parseFloat(discount) || 0
 
-    const subtotals = cart.map((c) => getCartItemNet(c))
-
-    const totalSubtotal = subtotals.reduce((a, b) => a + b, 0)
-
-
-    const _cart = cart.map((c, idx) => {
+    const _cart = cart.map((c) => {
       const productId = getCartItemId(c)
       const qty = c.qty
-      const subTotal = qty * c.price
-
-      let taxableAmount = 0;
-      const cSubtotal = subtotals[idx];
-
-      if (cart.length === 1) {
-        if (discount.includes("%")) {
-          taxableAmount = totalSubtotal - (totalSubtotal * (discountNum / 100));
-        }
-        else {
-          taxableAmount = totalSubtotal - discountNum;
-        }
-      }
-      else {
-        if (discount.includes("%")) {
-          taxableAmount = cSubtotal - (cSubtotal * (discountNum / 100));
-        }
-        else {
-          let proportion = 0;
-          if (totalSubtotal !== 0) {
-            proportion = cSubtotal / totalSubtotal;
-          }
-          const proportionValue = discountNum * proportion;
-          taxableAmount = cSubtotal - proportionValue;
-        }
-      }
-
-      taxableAmount = Math.max(0, taxableAmount);
+      const cSubtotal = getCartItemNet(c)
+      const taxableAmount = getItemTaxableAmount(c, cart, discount)
 
       const exactTaxes = (c.taxes || []).map((t: any) => ({
         taxName: t.taxName,
         taxValue: t.taxValue,
-        taxAmount: Math.round(taxableAmount * (t.taxValue / 100))
+        taxAmount: Math.round(calcItemTaxAmount(taxableAmount, t))
       }))
 
       return {
@@ -1027,6 +1099,9 @@ function OrderContent() {
         unitCost: c.unitCost ?? 0,
         totalCost: (c.unitCost ?? 0) * Number(qty || 0),
         isCostOverridden: Boolean(c.isCostOverridden),
+        batchId: c.batchId || undefined,
+        batchIds: c.batchIds || undefined,
+        purchaseOrderNumber: c.purchaseOrderNumber || undefined,
         payAmount: c.hasCustomPayAmount ? Number(c.payAmount || 0) : undefined,
         taxes: exactTaxes,
         warehouseId: c.warehouseId
@@ -1298,17 +1373,6 @@ function OrderContent() {
                   type="text" className="input flex-1"
                 />
               </div>
-              <div className="flex flex-row items-center gap-3">
-                <label className="w-[85px]">Debt</label>
-                <select {...newOrderForm.register('debt', { onChange: (e) => setDebt(e.target.value) })} className="select w-full">
-                  <option>
-                    no
-                  </option>
-                  <option>
-                    yes
-                  </option>
-                </select>
-              </div>
               <div className={`flex flex-row items-center gap-3`}>
                 <label className="w-[85px]">Payment Method</label>
                 <select {...newOrderForm.register('paymentMethod', { onChange: (e) => setPaymentMethod(e.target.value) })} className="select w-full">
@@ -1330,29 +1394,31 @@ function OrderContent() {
                   <input {...newOrderForm.register('pickupDate', { onChange: (e) => setPickupDate(e.target.value) })} type="date" placeholder="pickup date" />
                 </label>
               </div>
-              <div className={`flex flex-col gap-1`}>
-                <div className={`flex flex-row items-center gap-3`}>
-                  <label className="w-[70px]">Pay Amount</label>
-                  <input
-                    placeholder={hasAnyCustomPayAmount ? `${computedPayAmount} (dari nominal per produk)` : `${payAmount} (default: full total)`}
-                    {...newOrderForm.register("payAmount", { onChange: (e) => setPayAmt(parseInt(e.target.value) || 0) })}
-                    type="number"
-                    className="input flex-1"
-                    min={0}
-                  />
+              {!(selectedProductObj?.isUncertainCost || cart.some((c: any) => c.isUncertainCost)) && (
+                <div className={`flex flex-col gap-1`}>
+                  <div className={`flex flex-row items-center gap-3`}>
+                    <label className="w-[70px]">Pay Amount</label>
+                    <input
+                      placeholder={hasAnyCustomPayAmount ? `${computedPayAmount} (dari nominal per produk)` : `${payAmount} (default: full total)`}
+                      {...newOrderForm.register("payAmount", { onChange: (e) => setPayAmt(parseInt(e.target.value) || 0) })}
+                      type="number"
+                      className="input flex-1"
+                      min={0}
+                    />
+                  </div>
+                  {hasAnyCustomPayAmount && payAmt === 0 && (
+                    <p className="text-[11px] text-blue-700 ml-[82px]">
+                      Menggunakan nominal pembayaran spesifik produk: Rp {computedPayAmount.toLocaleString("id-ID")}
+                    </p>
+                  )}
                 </div>
-                {hasAnyCustomPayAmount && payAmt === 0 && (
-                  <p className="text-[11px] text-blue-700 ml-[82px]">
-                    Menggunakan nominal pembayaran spesifik produk: Rp {computedPayAmount.toLocaleString("id-ID")}
-                  </p>
-                )}
-              </div>
+              )}
             </form>
             <form className="flex-1 flex flex-col gap-3 p-6" onSubmit={newOrderForm.handleSubmit(addToCart)}>
               <div className="flex flex-row items-center gap-3">
                 <label className="w-[85px]">Product</label>
                 <select {...newOrderForm.register('product', { onChange: onProdChg })} className="select w-full">
-                  <option>Available Product:</option>
+                  <option value="">Available Product:</option>
                   {
                     getProductsFn?.result?.map((p: any) => {
                       return (
@@ -1365,12 +1431,18 @@ function OrderContent() {
               <div className="flex flex-row items-center gap-3">
                 <label className="w-[85px]">Warehouse</label>
                 <select {...newOrderForm.register('warehouseId')} className="select w-full">
-                  <option>Available Warehouse:</option>
+                  <option value="">Available Warehouse:</option>
                   {
                     getDSaleStockFn?.result?.map((l: any) => {
                       let displayAvailable: string | number = l.available;
-                      if (selectedProductObj && selectedProductObj.conversionValue && Number(selectedProductObj.conversionValue) > 0) {
-                        displayAvailable = `${l.available / selectedProductObj.conversionValue} ${selectedProductObj.conversionRatioX || ''}`.trim();
+                      const factor = Number(selectedProductObj?.ftb?.factorToBase) || Number(selectedProductObj?.conversionValue) || 0;
+                      const unitSym = (typeof selectedProductObj?.unit === 'object' ? selectedProductObj?.unit?.symbol : '') || selectedProductObj?.conversionRatioX || '';
+                      const baseSym = (typeof selectedProductObj?.ftb === 'object' ? selectedProductObj?.ftb?.symbol : '') || '';
+                      if (selectedProductObj && factor > 0) {
+                        displayAvailable = `${l.available / factor} ${unitSym}`.trim();
+                        if (baseSym && baseSym !== unitSym) {
+                          displayAvailable += ` (${l.available} ${baseSym})`;
+                        }
                       }
                       return (
                         <option key={l._id} value={l._id} >{l.name} ({displayAvailable})</option>
@@ -1380,35 +1452,111 @@ function OrderContent() {
                 </select>
               </div>
               <div className="flex flex-row items-center gap-3">
-                <label className="w-[70px]">Qty</label>
+                <label className="w-[70px]">
+                  Qty
+                  {selectedProductObj && (
+                    <span className="block text-[11px] text-slate-400 font-normal">
+                      ({(typeof selectedProductObj?.ftb === 'object' ? selectedProductObj?.ftb?.symbol : '') ||
+                        (typeof selectedProductObj?.unit === 'object' ? selectedProductObj?.unit?.symbol : '') ||
+                        selectedProductObj?.conversionRatioY ||
+                        selectedProductObj?.conversionRatioX ||
+                        'pcs'})
+                    </span>
+                  )}
+                </label>
                 <input placeholder="quantity" {...newOrderForm.register("qty")} type="text" className="input flex-1" />
               </div>
+              {selectedProductObj && (() => {
+                const factor = Number(selectedProductObj.ftb?.factorToBase) || Number(selectedProductObj.conversionValue) || 0
+                const unitPrice = Number(factor > 0
+                  ? (selectedProductObj.smallestUnitPrice || (Number(selectedProductObj.sellingPrice) / factor))
+                  : selectedProductObj.sellingPrice) || 0
+                const discType = selectedProductObj.discountType || 'none'
+                const rawDiscVal = Number(selectedProductObj.discountValue) || 0
+                const discVal = (discType === 'fixed' && factor > 0) ? rawDiscVal / factor : rawDiscVal
+                const isPercent = discType === 'percent' || discType === 'percentage'
+                const hasDisc = (isPercent || discType === 'fixed') && discVal > 0
+                const netUnitPrice = isPercent
+                  ? Math.max(0, unitPrice - (unitPrice * discVal) / 100)
+                  : discType === 'fixed'
+                    ? Math.max(0, unitPrice - discVal)
+                    : unitPrice
+                const appTax = String(selectedProductObj.applicableTax || 'none')
+                const hasTax = appTax && appTax.toLowerCase() !== 'none' && appTax.toLowerCase() !== 'no'
+                const resolvedTaxes = resolveProductTaxes(selectedProductObj)
+                const taxLabelStr = appTax.toLowerCase() === 'ppn'
+                  ? 'PPN 11%'
+                  : appTax.toLowerCase() === 'ppn12'
+                    ? 'PPN 12%'
+                    : appTax.toUpperCase()
+                const taxModeStr = String(selectedProductObj.sellingPriceTaxType || 'inclusive').toLowerCase() === 'exclusive'
+                  ? 'Exclusive (+pajak)'
+                  : 'Inclusive'
+                return (
+                  <div className="px-3 py-2 rounded-lg bg-blue-50/70 border border-blue-200 text-xs text-slate-700 flex flex-col gap-1">
+                    {hasDisc && (
+                      <div className="flex justify-between items-center text-emerald-700">
+                        <span>Diskon Varian:</span>
+                        <span className="font-semibold">
+                          {isPercent ? `${discVal}%` : `Rp ${Math.round(discVal).toLocaleString("id-ID")}`}
+                        </span>
+                      </div>
+                    )}
+                    {hasTax && (
+                      <div className="flex justify-between items-center text-amber-800">
+                        <span>Pajak Varian:</span>
+                        <span className="font-semibold">
+                          {resolvedTaxes.length > 0
+                            ? `${resolvedTaxes.map((t) => `${t.taxName} (${t.taxValue}%)`).join(', ')}`
+                            : `${taxLabelStr} — ${taxModeStr}`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
               {selectedProductObj && (
                 selectedProductObj.isUncertainCost ? (
                   <div className="flex flex-col gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200">
+                    {watchWarehouseId && (
+                      <div className="flex flex-row items-center gap-3">
+                        <label className="w-[110px] text-xs font-semibold text-amber-900">Pilih Harga PO</label>
+                        {groupedPoBatches.length > 0 ? (
+                          <select
+                            {...newOrderForm.register("batchId")}
+                            className="select select-sm flex-1 bg-white"
+                          >
+                            <option value="">-- Pilih Harga PO --</option>
+                            {groupedPoBatches.map((g) => {
+                              const costStr = g.unitCost !== null
+                                ? `Rp ${g.unitCost.toLocaleString("id-ID")}`
+                                : "Modal belum tercatat"
+                              return (
+                                <option key={g.key} value={g.key}>
+                                  {costStr} — {g.poNumbers.join(', ')} (Stok: {g.totalFreeQty})
+                                </option>
+                              )
+                            })}
+                          </select>
+                        ) : (
+                          <span className="text-xs text-red-600 font-medium">Tidak ada batch PO aktif dengan stok tersedia di gudang ini.</span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex flex-row items-center gap-3">
-                      <label className="w-[110px] text-xs font-semibold text-amber-900">Modal / Unit (Override)</label>
+                      <label className="w-[110px] text-xs font-semibold text-amber-900">Harga jual</label>
                       <input
                         type="number"
-                        min={0}
-                        placeholder="Masukkan harga modal per unit"
-                        {...newOrderForm.register("overrideUnitCost")}
+                        min={1}
+                        required
+                        placeholder="Masukkan harga jual (> 0)"
+                        {...newOrderForm.register("itemPayAmount", {
+                          required: "Harga jual tidak boleh kosong",
+                          min: { value: 1, message: "Harga jual harus lebih dari 0" }
+                        })}
                         className="input input-sm flex-1 bg-white"
                       />
                     </div>
-                    <div className="flex flex-row items-center gap-3">
-                      <label className="w-[110px] text-xs font-semibold text-amber-900">Nominal Pembayaran</label>
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="Nominal bayar khusus produk ini (opsional)"
-                        {...newOrderForm.register("itemPayAmount")}
-                        className="input input-sm flex-1 bg-white"
-                      />
-                    </div>
-                    <p className="text-[11px] text-amber-700">
-                      Produk modal tidak pasti. Cost Average saat ini: Rp {selectedProductAvgCost.toLocaleString("id-ID")}. Jika nominal pembayaran diisi, pembayaran akan dialokasikan spesifik ke produk ini.
-                    </p>
                   </div>
                 ) : (
                   <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex justify-between items-center">
@@ -1442,8 +1590,32 @@ function OrderContent() {
                     const grossPrice = getCartItemGross(c)
                     const netPrice = getCartItemNet(c)
                     const itemDiscount = Math.max(0, grossPrice - netPrice)
+                    const taxableAmount = getItemTaxableAmount(c, cart, discount)
+                    const itemTaxes = Array.isArray(c.taxes) ? c.taxes : []
+                    const itemTaxAmount = itemTaxes.reduce(
+                      (tSum: number, t: any) => tSum + Math.round(calcItemTaxAmount(taxableAmount, t)),
+                      0
+                    )
+                    const itemExclusiveTax = itemTaxes.reduce(
+                      (tSum: number, t: any) => tSum + (t?.taxType === 'inclusive' ? 0 : Math.round(calcItemTaxAmount(taxableAmount, t))),
+                      0
+                    )
                     const totalCost = Number(c.totalCost ?? (Number(c.unitCost || 0) * qtyNum))
-                    const estProfit = netPrice - totalCost
+                    const itemDefaultTotal = taxableAmount + itemExclusiveTax
+                    const orderTotalForShare = Math.max(0, Math.round(getSubTotal(cart, discount) + exclusiveTax))
+                    const itemPaid = payAmt > 0
+                      ? (cart.length === 1
+                        ? payAmt
+                        : (orderTotalForShare > 0 ? payAmt * (itemDefaultTotal / orderTotalForShare) : payAmt / cart.length))
+                      : (c.hasCustomPayAmount ? (Number(c.payAmount) || 0) : itemDefaultTotal)
+                    const totalTaxRate = itemTaxes.reduce(
+                      (rSum: number, t: any) => rSum + (Number(t?.taxValue) || 0),
+                      0
+                    )
+                    const estRevenueExclTax = totalTaxRate > 0
+                      ? itemPaid / (1 + totalTaxRate / 100)
+                      : itemPaid
+                    const estProfit = estRevenueExclTax - totalCost
                     return (
                       <li key={getCartItemId(c) || idx} className="text-sm border-b border-slate-100 pb-1.5">
                         <div className="flex justify-between items-center font-medium gap-2">
@@ -1451,29 +1623,17 @@ function OrderContent() {
                           <div className="flex items-center gap-2">
                             <span>
                               Rp {Math.round(grossPrice).toLocaleString("id-ID")}
-                              {itemDiscount > 0 && (
-                                <span className="ml-1.5 text-xs text-slate-500 font-normal">
-                                  (Net: Rp {Math.round(netPrice).toLocaleString("id-ID")})
+                              {itemTaxes.length > 0 && (
+                                <span className="ml-1.5 text-xs text-amber-700 font-normal">
+                                  (+{itemTaxes.map((t: any) => `${t.taxName} ${t.taxValue}%`).join(', ')})
                                 </span>
                               )}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => removeFromCart(idx)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold border border-red-200 transition-colors cursor-pointer"
-                              title="Hapus produk dari daftar order"
-                            >
-                              <HugeiconsIcon icon={Delete01Icon} size={13} />
-                              <span>Hapus</span>
-                            </button>
                           </div>
                         </div>
                         <div className="flex justify-between items-center text-xs text-slate-500 mt-0.5">
-                          <span>
-                            Modal: Rp {Number(c.unitCost || 0).toLocaleString("id-ID")}/unit
-                          </span>
-                          <span className={estProfit >= 0 ? "text-emerald-700 font-medium" : "text-red-600 font-medium"}>
-                            Est. Selisih: Rp {Math.round(estProfit).toLocaleString("id-ID")}
+                          <span className="flex items-center gap-2">
+                            <span></span>
                           </span>
                         </div>
                       </li>
@@ -1484,12 +1644,16 @@ function OrderContent() {
             </div>
             <div className="p-3 flex flex-col gap-1 text-sm">
               <p className="flex justify-between">
-                <span>Subtotal :</span>
-                <span>Rp {getSubTotal(cart).toLocaleString("id-ID")}</span>
-              </p>
-              <p className="flex justify-between">
                 <span>Total discount :</span>
                 <span>Rp {getTotalDiscount(cart, discount).toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Total Item :</span>
+                <span>Rp {cartSummary.totalItem.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Subtotal :</span>
+                <span>Rp {cartSummary.subtotal.toLocaleString("id-ID")}</span>
               </p>
               <p className="flex justify-between">
                 <span>Total tax :</span>
@@ -1499,12 +1663,6 @@ function OrderContent() {
                 <span>Total :</span>
                 <span>Rp {(tax > 0 ? total : _total).toLocaleString("id-ID")}</span>
               </p>
-              {(hasAnyCustomPayAmount || payAmt > 0) && (
-                <p className="flex justify-between text-blue-700 font-semibold text-sm pt-1">
-                  <span>Nominal Dibayar :</span>
-                  <span>Rp {(payAmt > 0 ? payAmt : computedPayAmount).toLocaleString("id-ID")}</span>
-                </p>
-              )}
             </div>
           </div>
         </div>
@@ -1541,11 +1699,9 @@ function OrderContent() {
                     size={24}
                   />
                 </button>
-                <button className="bg-black text-white rounded-full p-3">
-                  <Link href="/sales/svc-order">
-                    <HugeiconsIcon icon={ArrowLeftRightIcon} color="white" size={24} />
-                  </Link>
-                </button>
+                <Link href="/sales/svc-order" className="bg-black text-white rounded-full p-3 inline-flex items-center justify-center">
+                  <HugeiconsIcon icon={ArrowLeftRightIcon} color="white" size={24} />
+                </Link>
               </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
@@ -1725,28 +1881,99 @@ function OrderContent() {
             </button>
           </div>
         </div>
+        {/* bagian yang saya tandai */}
 
         <dialog id="my_modal_3" ref={cartRef} className="modal text-black">
           <div className="modal-box flex flex-col gap-3">
             <h3 className="text-lg font-bold">Cart!</h3>
             <p className="py-4">Please review your order once more</p>
-            <ul className="flex flex-col">
+            <ul className="flex flex-col gap-2">
               {
                 cart.map((c, idx) => {
+                  const qtyNum = Number(c.qty) || 0
+                  const itemGross = Math.round(getCartItemGross(c))
+                  const isNonCostAvg = Boolean(c.isUncertainCost)
                   return (
-                    <li key={c._id || getCartItemId(c) || idx}>{`${getCartItemName(c)}@${c.qty}`} ({c.price})</li>
+                    <li key={c._id || getCartItemId(c) || idx} className="flex items-center justify-between gap-2 text-sm">
+                      <span>{`${getCartItemName(c)} @ ${qtyNum}`}</span>
+                      <div className="flex items-center gap-2">
+                        <label className="text-xs text-slate-500">Harga jual:</label>
+                        <input
+                          type="number"
+                          min={isNonCostAvg ? 1 : 0}
+                          required={isNonCostAvg}
+                          value={itemGross}
+                          onChange={(e) => {
+                            const rawVal = e.target.value
+                            const parsedVal = Number(rawVal)
+                            if (isNonCostAvg && (rawVal === '' || Number.isNaN(parsedVal) || parsedVal <= 0)) {
+                              return
+                            }
+                            const nextTotalPrice = Math.max(0, parsedVal || 0)
+                            const nextUnitPrice = qtyNum > 0 ? nextTotalPrice / qtyNum : 0
+                            setCart((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {
+                                    ...item,
+                                    unitPrice: nextUnitPrice,
+                                    price: nextTotalPrice,
+                                    payAmount: item.hasCustomPayAmount ? nextTotalPrice : item.payAmount,
+                                  }
+                                  : item
+                              )
+                            )
+                          }}
+                          className="w-36 border border-slate-300 px-2 py-1 rounded text-right"
+                        />
+                      </div>
+                    </li>
                   )
                 })
               }
             </ul>
             <p>===============================</p>
-            <div>
-              <p>Total price : {getSubTotal(cart)}</p>
-              <p>Total discount : {getTotalDiscount(cart, discount)}</p>
-              <p>Total tax : {tax}</p>
+            <div className="flex flex-col gap-1 text-sm">
+              <p className="flex justify-between">
+                <span>Total Item :</span>
+                <span>Rp {cartSummary.totalItem.toLocaleString("id-ID")} ({cartSummary.totalItemQty})</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Subtotal :</span>
+                <span>Rp {cartSummary.subtotal.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Total Discount :</span>
+                <span>Rp {cartSummary.totalDiscount.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>DPP :</span>
+                <span>Rp {cartSummary.dpp.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Total Tax :</span>
+                <span>Rp {cartSummary.totalTax.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between font-bold text-base pt-1 border-t border-slate-200 mt-1">
+                <span>Total :</span>
+                <span>Rp {cartSummary.total.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Selling Price :</span>
+                <span>Rp {cartSummary.sellingPrice.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Total Modal :</span>
+                <span>Rp {cartSummary.totalModal.toLocaleString("id-ID")}</span>
+              </p>
+              <p className="flex justify-between font-semibold text-emerald-700 pt-1 border-t border-slate-200 mt-1">
+                <span>Profit :</span>
+                <span>Rp {cartSummary.profit.toLocaleString("id-ID")}</span>
+              </p>
             </div>
             <form>
               <input
+                value={discount === '0' ? '' : discount}
                 onChange={(e) => {
                   if (e.target.value === '') {
                     setDiscount('0')
@@ -1766,6 +1993,8 @@ function OrderContent() {
             </div>
           </div>
         </dialog>
+        {/* akhir darir bagian yang saya tandai */}
+
         <dialog ref={customRef} id="my_modal_2" className="modal h-full text-black">
           <form onSubmit={newOrderForm.handleSubmit(addToCart)} className="modal-box w-11/12 max-w-2xl flex flex-col gap-3">
             <h3 className="text-lg font-bold">Preorder</h3>

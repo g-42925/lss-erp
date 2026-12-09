@@ -3,7 +3,7 @@ import {
 	listOfflinePurchaseOps,
 	putOfflinePurchaseOp,
 } from "./db"
-import { isRetryableStatus } from "./sync"
+import { isRetryableStatus, parseJsonResponse } from "./sync"
 
 /** Endpoint PUT yang menangani edit/approve/reject/void/order PR. */
 export const PURCHASE_OP_ENDPOINT = "/api/web/purchases"
@@ -68,7 +68,7 @@ export async function queuePurchaseOperation(input: PurchaseOpInput): Promise<st
 	return opId
 }
 
-async function postOperation(op: any): Promise<{ status: number; body: any }> {
+async function postOperation(op: any): Promise<{ ok: boolean; status: number; body: any; nonJsonError?: string }> {
 	const controller = new AbortController()
 	const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 	try {
@@ -79,13 +79,8 @@ async function postOperation(op: any): Promise<{ status: number; body: any }> {
 			signal: controller.signal,
 			body: JSON.stringify({ ...op.payload, clientOpId: op.opId }),
 		})
-		let body: any = null
-		try {
-			body = await res.json()
-		} catch {
-			body = null
-		}
-		return { status: res.status, body }
+		const { body, nonJsonError } = await parseJsonResponse(res)
+		return { ok: res.ok, status: res.status, body, nonJsonError }
 	} finally {
 		clearTimeout(timer)
 	}
@@ -104,6 +99,8 @@ async function markFailure(op: any, error: string): Promise<void> {
 	}
 }
 
+let inFlightOpsSync: Promise<PurchaseOpOutcome> | null = null
+
 /**
  * Kirim ulang aksi offline sesuai urutan antrean. Kalau satu aksi gagal
  * permanen (4xx), aksi berikutnya untuk PR yang sama ditahan agar urutan
@@ -113,32 +110,65 @@ export async function syncPendingPurchaseOperations(options: {
 	operations?: any[]
 	maxAttempts?: number
 } = {}): Promise<PurchaseOpOutcome> {
-	const queued = options.operations ?? (await listOfflinePurchaseOps())
-	if (queued.length === 0) {
-		return { syncedCount: 0, failedCount: 0, retryable: false }
+	if (inFlightOpsSync) {
+		return inFlightOpsSync
 	}
 
-	const maxAttempts = Math.max(1, options.maxAttempts ?? MAX_ATTEMPTS)
-	const blockedPurchases = new Set<string>()
-	let syncedCount = 0
-	let failedCount = 0
-	let lastMessage: string | undefined
-	let sawRetryableFailure = false
-	let networkFailure = false
-
-	for (const op of queued) {
-		if (blockedPurchases.has(String(op.purchaseId))) {
-			failedCount++
-			continue
+	const run = (async (): Promise<PurchaseOpOutcome> => {
+		const queued = options.operations ?? (await listOfflinePurchaseOps())
+		if (queued.length === 0) {
+			return { syncedCount: 0, failedCount: 0, retryable: false }
 		}
 
-		let applied = false
-		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-			try {
-				const { status, body } = await postOperation(op)
+		const maxAttempts = Math.max(1, options.maxAttempts ?? MAX_ATTEMPTS)
+		const blockedPurchases = new Set<string>()
+		let syncedCount = 0
+		let failedCount = 0
+		let lastMessage: string | undefined
+		let sawRetryableFailure = false
+		let networkFailure = false
 
-				if (isRetryableStatus(status)) {
-					lastMessage = body?.message || `Server membalas ${status}`
+		for (const op of queued) {
+			if (blockedPurchases.has(String(op.purchaseId))) {
+				failedCount++
+				continue
+			}
+
+			let applied = false
+			for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+				try {
+					const { ok, status, body, nonJsonError } = await postOperation(op)
+
+					if (isRetryableStatus(status)) {
+						lastMessage = body?.message || nonJsonError || `Server membalas ${status}`
+						if (attempt < maxAttempts) {
+							await wait(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1))
+							continue
+						}
+						networkFailure = true
+						break
+					}
+
+					if (!ok || status >= 400 || body?.error || nonJsonError) {
+						const message =
+							body?.message || nonJsonError || `Server membalas ${status}`
+						await markFailure(op, message)
+						lastMessage = message
+						blockedPurchases.add(String(op.purchaseId))
+						failedCount++
+						applied = true
+						break
+					}
+
+					await deleteOfflinePurchaseOp(op.opId)
+					syncedCount++
+					applied = true
+					break
+				} catch (error: any) {
+					lastMessage =
+						error?.name === "AbortError"
+							? "Waktu tunggu server habis"
+							: error?.message || "Tidak dapat menghubungi server"
 					if (attempt < maxAttempts) {
 						await wait(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1))
 						continue
@@ -146,47 +176,30 @@ export async function syncPendingPurchaseOperations(options: {
 					networkFailure = true
 					break
 				}
-
-				if (status >= 400 || body?.error) {
-					const message = body?.message || `Server membalas ${status}`
-					await markFailure(op, message)
-					lastMessage = message
-					blockedPurchases.add(String(op.purchaseId))
-					failedCount++
-					applied = true
-					break
-				}
-
-				await deleteOfflinePurchaseOp(op.opId)
-				syncedCount++
-				applied = true
-				break
-			} catch (error: any) {
-				lastMessage =
-					error?.name === "AbortError"
-						? "Waktu tunggu server habis"
-						: error?.message || "Tidak dapat menghubungi server"
-				if (attempt < maxAttempts) {
-					await wait(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1))
-					continue
-				}
-				networkFailure = true
-				break
 			}
+
+			if (!applied) break
 		}
 
-		if (!applied) break
-	}
+		if (networkFailure) sawRetryableFailure = true
 
-	if (networkFailure) sawRetryableFailure = true
+		const remaining = await listOfflinePurchaseOps().catch(() => [])
+		const unsentNetwork = networkFailure ? remaining.filter((op: any) => !op._syncAttempts) : []
 
-	const remaining = await listOfflinePurchaseOps().catch(() => [])
-	const unsentNetwork = networkFailure ? remaining.filter((op: any) => !op._syncAttempts) : []
+		return {
+			syncedCount,
+			failedCount: Math.max(failedCount, 0) + unsentNetwork.length,
+			retryable: sawRetryableFailure,
+			message: lastMessage,
+		}
+	})()
 
-	return {
-		syncedCount,
-		failedCount: Math.max(failedCount, 0) + unsentNetwork.length,
-		retryable: sawRetryableFailure,
-		message: lastMessage,
+	inFlightOpsSync = run
+	try {
+		return await run
+	} finally {
+		if (inFlightOpsSync === run) {
+			inFlightOpsSync = null
+		}
 	}
 }

@@ -9,6 +9,7 @@ import * as SXLSX from 'xlsx-js-style'
 type ProductSellEntry = {
   id: string
   transactionNumber: string
+  invoiceNumber?: string
   date: string
   customerName: string
   productName: string
@@ -116,14 +117,16 @@ export default function ProductSellReportPage() {
 
       if (!data.error && data.result) {
 
-        data.result.data.forEach((d: any, idx: number) => {
-          const taxes = d.taxes
-          taxes.forEach((t: any, tIdx: number) => {
-            d.taxes[tIdx].percentage = (t.taxValue / d.dpp) * 100
-          })
+        if (Array.isArray(data.result.data)) {
+          data.result.data.forEach((d: any, idx: number) => {
+            const taxes = Array.isArray(d.taxes) ? d.taxes : []
+            taxes.forEach((t: any, tIdx: number) => {
+              taxes[tIdx].percentage = d.dpp ? (t.taxValue / d.dpp) * 100 : 0
+            })
 
-          data.result.data[idx].taxes = taxes
-        })
+            data.result.data[idx].taxes = taxes
+          })
+        }
 
         console.log("--------------------")
         console.log(data.result.data)
@@ -175,6 +178,7 @@ export default function ProductSellReportPage() {
     filtered = filtered.filter(r =>
       r.productName.toLowerCase().includes(s) ||
       r.transactionNumber.toLowerCase().includes(s) ||
+      (r.invoiceNumber && r.invoiceNumber.toLowerCase().includes(s)) ||
       r.customerName.toLowerCase().includes(s)
     )
   }
@@ -189,7 +193,7 @@ export default function ProductSellReportPage() {
     const goodData = filtered.filter(r => r.productType !== 'Service').map(row => ({
       id: row.id,
       date: row.date,
-      invoiceNumber: '-',
+      invoiceNumber: row.invoiceNumber || '-',
       salesOrderNumber: row.transactionNumber,
       customerName: row.customerName,
       productName: row.productName,

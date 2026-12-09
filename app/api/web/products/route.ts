@@ -5,6 +5,7 @@ import { S3Client, PutObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s
 import Product from '@/models/Product'
 import Companie from '@/models/Companie'
 import SalesCatalog from '@/models/SalesCatalog'
+import PredefinedUnit from '@/models/PredefinedUnit'
 import "@/models/Tax"
 
 export async function PUT(request: NextRequest) {
@@ -37,6 +38,9 @@ export async function PUT(request: NextRequest) {
     const isUncertainCostRaw = formData.get("isUncertainCost");
     const hasUncertainCost = isUncertainCostRaw !== null;
     const isUncertainCost = isUncertainCostRaw === "true";
+    const nonPerishableRaw = formData.get("nonPerishable");
+    const hasNonPerishable = nonPerishableRaw !== null;
+    const nonPerishable = nonPerishableRaw === "true";
 
 
     if (file instanceof File && file.size > 0) {
@@ -91,7 +95,8 @@ export async function PUT(request: NextRequest) {
         safetyStock: safetyStock ? Number(safetyStock) : 0,
         smallestUnitPrice: conversionValue && Number(conversionValue) > 0 ? Number(sellingPrice) / Number(conversionValue) : undefined,
         ...(variantName !== null ? { variantName } : {}),
-        ...(hasUncertainCost ? { isUncertainCost } : {})
+        ...(hasUncertainCost ? { isUncertainCost } : {}),
+        ...(hasNonPerishable ? { nonPerishable } : {})
       }
 
       console.log("========================== new one =============================")
@@ -134,7 +139,8 @@ export async function PUT(request: NextRequest) {
         safetyStock: safetyStock ? Number(safetyStock) : 0,
         smallestUnitPrice: conversionValue && Number(conversionValue) > 0 ? Number(sellingPrice) / Number(conversionValue) : undefined,
         ...(variantName !== null ? { variantName } : {}),
-        ...(hasUncertainCost ? { isUncertainCost } : {})
+        ...(hasUncertainCost ? { isUncertainCost } : {}),
+        ...(hasNonPerishable ? { nonPerishable } : {})
       }
 
       const product = await Product.findByIdAndUpdate(
@@ -269,6 +275,9 @@ export async function POST(request: NextRequest) {
         const variantReorderPoint = formData.get('reorderPoint') as string;
         const variantSafetyStock = formData.get('safetyStock') as string;
         const variantIsUncertainCost = formData.get('isUncertainCost') === 'true';
+        const variantNonPerishable = formData.get('nonPerishable') === 'true';
+        const variantUnitId = (formData.get('unit') as string)?.trim() || '';
+        const variantFtbId = (formData.get('ftb') as string)?.trim() || '';
 
         if (!catalogId || !variantName) {
           return NextResponse.json({ noResult: true, message: 'catalogId and variantName are required', result: null, error: true });
@@ -284,7 +293,25 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ noResult: true, message: 'Company not found', result: null, error: true });
         }
 
+        let unitDoc: any = null;
+        if (variantUnitId) {
+          unitDoc = await PredefinedUnit.findOne({ _id: variantUnitId, isActive: true });
+          if (!unitDoc) {
+            return NextResponse.json({ noResult: true, message: 'Invalid unit', result: null, error: true });
+          }
+        }
+
+        let ftbDoc: any = null;
+        if (variantFtbId) {
+          ftbDoc = await PredefinedUnit.findOne({ _id: variantFtbId, isActive: true });
+          if (!ftbDoc) {
+            return NextResponse.json({ noResult: true, message: 'Invalid factor to base unit', result: null, error: true });
+          }
+        }
+
         const variantProductId = `VAR-${String(Date.now()).slice(-7)}`;
+        const resolvedUnitSymbol = unitDoc?.symbol || catalog.unit || 'pcs';
+        const resolvedFtbSymbol = ftbDoc?.symbol || resolvedUnitSymbol;
 
         const variantProduct = await Product.create({
           productName: `${catalog.name} - ${variantName}`,
@@ -294,8 +321,10 @@ export async function POST(request: NextRequest) {
           description: catalog.description || catalog.name,
           image: catalog.image || '',
           brand: catalog.brand || '',
-          conversionRatioX: catalog.unit || 'pcs',
-          conversionRatioY: catalog.unit || 'pcs',
+          conversionRatioX: resolvedUnitSymbol,
+          conversionRatioY: resolvedFtbSymbol,
+          warehouseUnit: resolvedUnitSymbol,
+          saleUnit: resolvedFtbSymbol,
           applicableTax: variantApplicableTax || 'none',
           sellingPriceTaxType: variantTaxType || 'inclusive',
           productType: 'good',
@@ -305,15 +334,20 @@ export async function POST(request: NextRequest) {
           discountType: variantDiscountType || 'none',
           discountValue: Number(variantDiscountValue) || 0,
           conversionType: 'value',
-          conversionValue: 1,
+          conversionValue: ftbDoc ? Number(ftbDoc.factorToBase) || 1 : 1,
           reorderPoint: Number(variantReorderPoint) || 0,
           safetyStock: Number(variantSafetyStock) || 0,
           isUncertainCost: variantIsUncertainCost,
+          nonPerishable: variantNonPerishable,
           catalogId: catalog._id,
           variantName,
+          ...(unitDoc ? { unit: unitDoc._id } : {}),
+          ...(ftbDoc ? { ftb: ftbDoc._id } : {}),
         });
 
-        return NextResponse.json({ noResult: false, message: 'Variant added', result: variantProduct, error: false });
+        const populatedVariant = await Product.findById(variantProduct._id).populate('unit').populate('ftb');
+
+        return NextResponse.json({ noResult: false, message: 'Variant added', result: populatedVariant, error: false });
       }
 
       // ─── updateVariant: update a Product variant linked to a SalesCatalog ───
@@ -329,9 +363,30 @@ export async function POST(request: NextRequest) {
         const variantReorderPoint = formData.get('reorderPoint') as string;
         const variantSafetyStock = formData.get('safetyStock') as string;
         const variantIsUncertainCost = formData.get('isUncertainCost') === 'true';
+        const variantNonPerishable = formData.get('nonPerishable') === 'true';
+        const hasUnitParam = formData.has('unit');
+        const hasFtbParam = formData.has('ftb');
+        const variantUnitId = (formData.get('unit') as string)?.trim() || '';
+        const variantFtbId = (formData.get('ftb') as string)?.trim() || '';
 
         if (!xId || !variantName) {
           return NextResponse.json({ noResult: true, message: 'xId and variantName are required', result: null, error: true });
+        }
+
+        let unitDoc: any = null;
+        if (hasUnitParam && variantUnitId) {
+          unitDoc = await PredefinedUnit.findOne({ _id: variantUnitId, isActive: true });
+          if (!unitDoc) {
+            return NextResponse.json({ noResult: true, message: 'Invalid unit', result: null, error: true });
+          }
+        }
+
+        let ftbDoc: any = null;
+        if (hasFtbParam && variantFtbId) {
+          ftbDoc = await PredefinedUnit.findOne({ _id: variantFtbId, isActive: true });
+          if (!ftbDoc) {
+            return NextResponse.json({ noResult: true, message: 'Invalid factor to base unit', result: null, error: true });
+          }
         }
 
         const catalog = catalogId ? await SalesCatalog.findById(catalogId) : null;
@@ -346,13 +401,47 @@ export async function POST(request: NextRequest) {
           reorderPoint: Number(variantReorderPoint) || 0,
           safetyStock: Number(variantSafetyStock) || 0,
           isUncertainCost: variantIsUncertainCost,
+          nonPerishable: variantNonPerishable,
         };
+
+        const unsetFields: Record<string, any> = {};
+
+        if (hasUnitParam) {
+          if (unitDoc) {
+            updateFields.unit = unitDoc._id;
+            updateFields.conversionRatioX = unitDoc.symbol;
+            updateFields.warehouseUnit = unitDoc.symbol;
+          } else {
+            unsetFields.unit = "";
+          }
+        }
+
+        if (hasFtbParam) {
+          if (ftbDoc) {
+            updateFields.ftb = ftbDoc._id;
+            updateFields.conversionRatioY = ftbDoc.symbol;
+            updateFields.saleUnit = ftbDoc.symbol;
+            updateFields.conversionValue = Number(ftbDoc.factorToBase) || 1;
+          } else {
+            unsetFields.ftb = "";
+            if (unitDoc) {
+              updateFields.conversionRatioY = unitDoc.symbol;
+              updateFields.saleUnit = unitDoc.symbol;
+            }
+            updateFields.conversionValue = 1;
+          }
+        }
+
+        const updateQuery: Record<string, any> = { $set: updateFields };
+        if (Object.keys(unsetFields).length > 0) {
+          updateQuery.$unset = unsetFields;
+        }
 
         const updatedVariant = await Product.findByIdAndUpdate(
           xId,
-          { $set: updateFields },
+          updateQuery,
           { new: true }
-        );
+        ).populate('unit').populate('ftb');
 
         if (!updatedVariant) {
           return NextResponse.json({ noResult: true, message: 'Variant not found', result: null, error: true });
@@ -404,6 +493,24 @@ export async function GET(request: NextRequest) {
           { $group: { _id: '$_id', doc: { $first: '$$ROOT' }, accumulative: { $sum: '$batches.accumulative' }, out: { $sum: '$batches.outQty' } } },
           { $addFields: { remain: { $subtract: ['$accumulative', '$out'] } } },
           { $replaceRoot: { newRoot: { $mergeObjects: ['$doc', { remain: '$remain' }] } } },
+          {
+            $lookup: {
+              from: 'predefinedunits',
+              localField: 'unit',
+              foreignField: '_id',
+              as: 'unit',
+            },
+          },
+          { $unwind: { path: '$unit', preserveNullAndEmptyArrays: true } },
+          {
+            $lookup: {
+              from: 'predefinedunits',
+              localField: 'ftb',
+              foreignField: '_id',
+              as: 'ftb',
+            },
+          },
+          { $unwind: { path: '$ftb', preserveNullAndEmptyArrays: true } },
           { $project: { batches: 0 } },
         ])
         return NextResponse.json({ noResult: false, message: '', result: variants, error: false })
@@ -496,6 +603,34 @@ export async function GET(request: NextRequest) {
           }
         },
         {
+          $lookup: {
+            from: 'predefinedunits',
+            localField: 'unit',
+            foreignField: '_id',
+            as: 'unit',
+          },
+        },
+        {
+          $unwind: {
+            path: '$unit',
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+        {
+          $lookup: {
+            from: 'predefinedunits',
+            localField: 'ftb',
+            foreignField: '_id',
+            as: 'ftb',
+          },
+        },
+        {
+          $unwind: {
+            path: '$ftb',
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+        {
           $project: {
             allocations: 0,
           }
@@ -505,7 +640,7 @@ export async function GET(request: NextRequest) {
 
       const all = await Product.find({
         productOf: company._id,
-      })
+      }).populate('unit').populate('ftb')
 
       const products = type === 'all' ? all : byType
 

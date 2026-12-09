@@ -5,6 +5,8 @@ import Order from '@/models/Order';
 import ServiceOrder from '@/models/ServiceOrder';
 import Invoice from '@/models/Invoice';
 import Companie from '@/models/Companie';
+import Tax from '@/models/Tax';
+import Vendor from '@/models/Vendor';
 
 export async function GET(request: NextRequest) {
   try {
@@ -47,6 +49,70 @@ export async function GET(request: NextRequest) {
       invoiceType: 'service'
     }).lean();
 
+    // 3b. Fetch active product/sales invoices to resolve invoiceNumber for Sales Orders
+    const productInvoices = await Invoice.find(
+      {
+        companyId: company._id,
+        void: { $ne: true },
+        invoiceType: { $nin: ['service', 'vendor_manual'] },
+      },
+      { salesOrderId: 1, salesOrderNumber: 1, invoiceNumber: 1 }
+    ).lean();
+
+    const orderInvoiceById = new Map<string, string>();
+    const orderInvoiceBySoNumber = new Map<string, string>();
+    for (const pInv of productInvoices as any[]) {
+      if (!pInv.invoiceNumber || pInv.invoiceNumber === 'xxx') continue;
+      if (pInv.salesOrderId) {
+        orderInvoiceById.set(pInv.salesOrderId.toString(), pInv.invoiceNumber);
+      }
+      if (pInv.salesOrderNumber) {
+        orderInvoiceBySoNumber.set(pInv.salesOrderNumber, pInv.invoiceNumber);
+      }
+    }
+
+    // 4. Fetch Tax definitions to identify PPh taxes reliably
+    const taxDefs = await Tax.find({ addedBy: company._id }).lean();
+    const taxIsPPhMap = new Map<string, boolean>();
+    for (const td of taxDefs) {
+      if (td.name) {
+        taxIsPPhMap.set(String(td.name).trim().toLowerCase(), Boolean(td.isPPh));
+      }
+    }
+
+    const resolveIsPPh = (taxName: string, explicitIsPPh?: boolean | null) => {
+      if (typeof explicitIsPPh === 'boolean') return explicitIsPPh;
+      const mapped = taxIsPPhMap.get(taxName.trim().toLowerCase());
+      if (typeof mapped === 'boolean') return mapped;
+      return taxName.toLowerCase().includes('pph');
+    };
+
+    // 5. Fetch Vendor Manual Invoices with PPh report enabled (native collection query avoids cached schema strictQuery issues)
+    const vendorPphInvoices = await Invoice.collection
+      .find({
+        companyId: company._id,
+        void: { $ne: true },
+        invoiceType: 'vendor_manual',
+        'vendorPphReport.enabled': true,
+      })
+      .toArray();
+
+    const vendorIds = Array.from(
+      new Set(
+        vendorPphInvoices
+          .map((v: any) => v.vendorId)
+          .filter(Boolean)
+          .map((vid: any) => vid.toString())
+      )
+    );
+    const vendorDocs = vendorIds.length > 0
+      ? await Vendor.find({ _id: { $in: vendorIds } }, { name: 1 }).lean()
+      : [];
+    const vendorNameMap = new Map<string, string>();
+    for (const v of vendorDocs as any[]) {
+      vendorNameMap.set(v._id.toString(), v.name || 'Vendor');
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const reportData: any[] = [];
     const taxSummary: Record<string, number> = {};
@@ -72,13 +138,18 @@ export async function GET(request: NextRequest) {
             if (taxAmount <= 0) continue;
 
             const tn = t.taxName || 'Unknown Tax';
+            const isPPh = resolveIsPPh(tn, (t as any).isPPh);
             if (!taxSummary[tn]) taxSummary[tn] = 0;
             taxSummary[tn] += taxAmount;
 
 
+            const salesOrderInvoiceNumber =
+              orderInvoiceById.get(order._id.toString()) ||
+              (order.salesOrderNumber ? orderInvoiceBySoNumber.get(order.salesOrderNumber) : undefined);
+
             reportData.push({
               id: `${order._id.toString()}-${i}-${tn}`,
-              transactionNumber: order.salesOrderNumber,
+              transactionNumber: salesOrderInvoiceNumber || order.salesOrderNumber,
               date: order.saleDate,
               customerName: order.customerId?.customerName || order.customCustomer?.name || 'Walk-in Customer',
               productName: item.productId.productName || 'Unknown Product',
@@ -88,6 +159,9 @@ export async function GET(request: NextRequest) {
               subTotal: taxBase,
               source: 'Sales Order',
               taxInvoiceNumber: order.taxInvoiceNumber || '',
+              isPPh,
+              pphDirection: isPPh ? 'incoming_reduced' : 'non_pph',
+              partyType: 'Pelanggan',
             });
           }
         }
@@ -115,6 +189,7 @@ export async function GET(request: NextRequest) {
         if (taxAmount <= 0) continue;
 
         const tn = t.taxName || 'Unknown Tax';
+        const isPPh = resolveIsPPh(tn, t.isPPh);
         if (!taxSummary[tn]) taxSummary[tn] = 0;
         taxSummary[tn] += taxAmount;
 
@@ -133,17 +208,53 @@ export async function GET(request: NextRequest) {
 
         reportData.push({
           id: `${inv._id.toString()}-${i}-${tn}`,
-          transactionNumber: inv.salesOrderNumber || inv.invoiceNumber,
+          transactionNumber: inv.invoiceNumber || inv.salesOrderNumber,
           date: inv.date,
           customerName,
           productName,
           taxName: tn,
+          taxValue: 0,
           source: 'Service Order',
           taxInvoiceNumber: '',
           taxAmount: recalculateTax(recalculateBase(inv, taxBase), inv, taxAmount),
-          subTotal: recalculateBase(inv, taxBase)
+          subTotal: recalculateBase(inv, taxBase),
+          isPPh,
+          pphDirection: isPPh ? 'incoming_reduced' : 'non_pph',
+          partyType: 'Pelanggan',
         });
       }
+    }
+
+    // ── Process Vendor Debt PPh (Hutang Vendor — Pembayaran Kita Berkurang) ──
+    for (const vInv of vendorPphInvoices as any[]) {
+      const pph = vInv.vendorPphReport;
+      if (!pph || !pph.enabled || (pph.taxAmount ?? 0) <= 0) continue;
+
+      const tn = pph.taxName || 'PPh';
+      const taxAmount = Number(pph.taxAmount) || 0;
+      if (!taxSummary[tn]) taxSummary[tn] = 0;
+      taxSummary[tn] += taxAmount;
+
+      const vendorName = vInv.vendorId
+        ? (vendorNameMap.get(vInv.vendorId.toString()) || 'Vendor')
+        : 'Vendor';
+
+      reportData.push({
+        id: `${vInv._id.toString()}-vendor-pph`,
+        transactionNumber: vInv.invoiceNumber,
+        date: pph.taxDate || vInv.date,
+        customerName: vendorName,
+        productName: vInv.description || 'Hutang Vendor',
+        taxName: tn,
+        taxValue: Number(pph.taxValue) || 0,
+        taxAmount,
+        subTotal: Number(pph.taxBase ?? vInv.debt ?? 0),
+        source: 'Hutang Vendor',
+        taxInvoiceNumber: pph.taxInvoiceNumber || '',
+        isPPh: true,
+        pphDirection: 'outgoing_reduced',
+        partyType: 'Vendor',
+      });
     }
 
     // Sort combined records by date descending

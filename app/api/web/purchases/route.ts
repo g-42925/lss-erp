@@ -108,9 +108,22 @@ export async function PUT(request: NextRequest) {
         case "approve_pr":
           await Purchase.findByIdAndUpdate(_id, { status: "approved", approvedBy: rest.userId, approvedAt: new Date(), ...opStamp });
           return NextResponse.json({ noResult: false, message: "PR approved", result: true, error: false });
-        case "reject_pr":
+        case "reject_pr": {
+          const existingForReject = await Purchase.findById(_id).select("status").lean() as any;
+          if (!existingForReject) {
+            return NextResponse.json({ noResult: true, message: "Purchase tidak ditemukan", result: false, error: true }, { status: 404 });
+          }
+          if (!["requested", "approved"].includes(existingForReject.status)) {
+            return NextResponse.json({
+              noResult: true,
+              message: `Purchase dengan status "${existingForReject.status}" tidak dapat diubah ke rejected`,
+              result: false,
+              error: true,
+            }, { status: 400 });
+          }
           await Purchase.findByIdAndUpdate(_id, { status: "rejected", ...opStamp });
           return NextResponse.json({ noResult: false, message: "PR rejected", result: true, error: false });
+        }
         case "convert_to_po":
           const prForBal = await Purchase.findById(_id);
           if (rest.payAmount && rest.payAmount > 0 && prForBal) {
@@ -168,11 +181,23 @@ export async function PUT(request: NextRequest) {
 
       const status = rest.status === '_approved' || rest.status === '__approved' || rest.status === '___approved' ? 'ordered' : rest.status
 
-      await Purchase.findById(_id)
+      const existingPurchase = await Purchase.findById(_id).select("status").lean() as any
 
       // memberikan approvel atau menolak (oleh module finance)
 
       if (status != 'ordered') {
+        if (
+          status === 'rejected' &&
+          existingPurchase &&
+          !['requested', 'approved'].includes(existingPurchase.status)
+        ) {
+          return NextResponse.json({
+            noResult: true,
+            message: `Purchase dengan status "${existingPurchase.status}" tidak dapat diubah ke rejected`,
+            result: false,
+            error: true,
+          }, { status: 400 });
+        }
         await Purchase.findByIdAndUpdate(
           _id, {
           ...rest,
@@ -591,12 +616,29 @@ export async function PUT(request: NextRequest) {
       const purchase = await Purchase.findById(_id)
       const landedCost = (purchase.finalPrice || 0) + (purchase.shippingCost || 0) + (purchase.taxAmount || 0);
 
-      // ── Resolve productId: untuk multi-item gunakan dari item yang dipilih ──
+      // ── Resolve productId & item-level PO cost: untuk multi-item gunakan dari item yang dipilih ──
       const isMultiItemPr = Array.isArray(purchase.items) && purchase.items.length > 0
       const itemIndex = rest.itemIndex !== undefined ? parseInt(rest.itemIndex) : -1
-      const resolvedProductId = (isMultiItemPr && itemIndex >= 0)
-        ? purchase.items[itemIndex]?.productId
+      const targetPoItem = (isMultiItemPr && itemIndex >= 0 && itemIndex < purchase.items.length)
+        ? purchase.items[itemIndex]
+        : null
+      const resolvedProductId = targetPoItem
+        ? targetPoItem.productId
         : purchase.productId
+
+      // Cost per purchase unit for the received item (prorating shipping/tax if multi-item)
+      let poPurchaseUnitCost = 0
+      if (targetPoItem) {
+        const itemQty = Number(targetPoItem.quantity) || 0
+        const itemBaseTotal = Number(targetPoItem.finalPrice) || (Number(targetPoItem.pricePerUnit || 0) * itemQty)
+        const extraCost = (purchase.shippingCost || 0) + (purchase.taxAmount || 0)
+        const proratedExtra = (purchase.finalPrice || 0) > 0
+          ? extraCost * (itemBaseTotal / purchase.finalPrice)
+          : 0
+        poPurchaseUnitCost = itemQty > 0 ? (itemBaseTotal + proratedExtra) / itemQty : (Number(targetPoItem.pricePerUnit) || 0)
+      } else {
+        poPurchaseUnitCost = (purchase.quantity || 0) > 0 ? landedCost / purchase.quantity : 0
+      }
 
       if (purchase.purchaseType === 'procurement') {
         const received = parseInt(rest.qty);
@@ -799,8 +841,13 @@ export async function PUT(request: NextRequest) {
           resolvedLocationId = defaultLoc?._id;
         }
 
+        const batchFactor = Number(config?.ratio) || 1
+        const batchUnitCost = Math.round(poPurchaseUnitCost / batchFactor)
+        const { expiryDate: rawExpiryDate, ...batchRest } = rest
+
         const batchCreated = await Batche.create({
-          ...rest,
+          ...batchRest,
+          ...(rawExpiryDate && !product?.nonPerishable ? { expiryDate: rawExpiryDate } : {}),
           productId: resolvedProductId,
           supplierId: purchase.supplierId || rest.supplierId || undefined,
           receivedDate: rest.receivedDate ? new Date(rest.receivedDate) : new Date(),
@@ -808,6 +855,7 @@ export async function PUT(request: NextRequest) {
           batchNumber: `B - ${String(Date.now()).slice(-5)} `,
           accumulative: config.ratio * rest.qty,
           reserved: 0,
+          unitCost: batchUnitCost,
           locationId: resolvedLocationId,
           createdAt: new Date()
         }) as any
@@ -853,10 +901,14 @@ export async function PUT(request: NextRequest) {
           resolvedLocationId = defaultLoc?._id;
         }
 
-        // Determine accumulative qty based on conversionType
+        // Determine accumulative qty based on ftb (PredefinedUnit) or legacy conversionType
         let accumulativeQty = parseInt(rest.qty)
+        const populatedFtb = product.ftb ? await PredefinedUnit.findById(product.ftb).lean() as any : null
 
-        if (product.conversionType === 'value' && product.conversionValue) {
+        if (populatedFtb && populatedFtb.factorToBase) {
+          accumulativeQty = Number(populatedFtb.factorToBase) * parseInt(rest.qty)
+        }
+        else if (product.conversionType === 'value' && product.conversionValue) {
           accumulativeQty = product.conversionValue * parseInt(rest.qty)
         }
         else if (product.packagingId) {
@@ -866,8 +918,13 @@ export async function PUT(request: NextRequest) {
           }
         }
 
+        const batchFactor = Number(rest.qty) > 0 ? accumulativeQty / parseInt(rest.qty) : 1
+        const batchUnitCost = Math.round(poPurchaseUnitCost / (batchFactor > 0 ? batchFactor : 1))
+        const { expiryDate: rawExpiryDate, ...batchRest } = rest
+
         const batchCreated = await Batche.create({
-          ...rest,
+          ...batchRest,
+          ...(rawExpiryDate && !product?.nonPerishable ? { expiryDate: rawExpiryDate } : {}),
           productId: resolvedProductId,
           supplierId: purchase.supplierId || rest.supplierId || undefined,
           receivedDate: rest.receivedDate ? new Date(rest.receivedDate) : new Date(),
@@ -875,6 +932,7 @@ export async function PUT(request: NextRequest) {
           batchNumber: `B - ${String(Date.now()).slice(-5)} `,
           accumulative: accumulativeQty,
           reserved: 0,
+          unitCost: batchUnitCost,
           locationId: resolvedLocationId,
           createdAt: new Date()
         }) as any

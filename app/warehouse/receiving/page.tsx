@@ -12,6 +12,7 @@ type Unit = {
   _id?: string
   name?: string
   symbol?: string
+  factorToBase?: number
 }
 
 type Product = {
@@ -19,12 +20,14 @@ type Product = {
   name?: string
   productName?: string
   unit?: string | Unit
+  ftb?: string | Unit
   saleUnit?: string | Unit
   conversionRatioX?: string
   conversionRatioY?: string
   conversionType?: string
   conversionValue?: number
   haveExpiredDate?: boolean
+  nonPerishable?: boolean
 }
 
 type PurchaseItem = {
@@ -86,25 +89,40 @@ const getProductName = (product?: Product, item?: any) => {
 const getUnit = (product?: Product, item?: any) => {
   const isAsset = item?.itemType === 'asset' ||
     (product as any)?.units !== undefined ||
-    ((product as any)?.category && !(product as any)?.conversionRatioX)
+    ((product as any)?.category && !(product as any)?.conversionRatioX && !product?.unit)
   if (isAsset) {
     return (product as any)?.measurement || (product?.unit ? (product?.unit as Unit)?.name : '')
   }
-  return product?.conversionRatioX ||
-    (typeof product?.unit === "string"
-      ? product.unit
-      : product?.unit?.symbol || product?.unit?.name || "")
+  return (typeof product?.unit === "object"
+    ? (product?.unit?.symbol || product?.unit?.name || "")
+    : "") ||
+    product?.conversionRatioX ||
+    (typeof product?.unit === "string" ? product.unit : "")
 }
 
 
 const getSaleUnit = (product?: Product) =>
+  (typeof product?.ftb === "object"
+    ? (product?.ftb?.symbol || product?.ftb?.name || "")
+    : "") ||
   product?.conversionRatioY ||
   (typeof product?.saleUnit === "string"
     ? product.saleUnit
     : getUnit(product))
 
+const getConversionFactor = (product?: Product) => {
+  if (typeof product?.ftb === "object" && product.ftb?.factorToBase) {
+    return Number(product.ftb.factorToBase)
+  }
+  if (product?.conversionType === "value" && product?.conversionValue) {
+    return Number(product.conversionValue)
+  }
+  return 1
+}
+
 const hasConversion = (product?: Product) =>
-  product?.conversionType === "value" && !!product?.conversionValue
+  (typeof product?.ftb === "object" && !!product.ftb?.factorToBase) ||
+  (product?.conversionType === "value" && !!product?.conversionValue && product.conversionValue !== 1)
 
 const getRemaining = (item: PurchaseItem) =>
   (item.quantity || 0) - (item.receivedQty || 0)
@@ -326,11 +344,20 @@ export default function Receiving() {
       max,
       product,
       supplier,
+      expiryDate,
       ...rest
     } = data
 
+    const activeItemProduct = activePurchase
+      ? getPurchaseItem(activePurchase, selectedItemIndex)?.product
+      : undefined
+    const isNonPerishable = Boolean(
+      activePurchase?.product?.nonPerishable || activeItemProduct?.nonPerishable
+    )
+
     const payload = {
       ...rest,
+      ...(expiryDate && !isNonPerishable ? { expiryDate } : {}),
       isOpening: false,
       createdAt: receivedDate,
       outQty: 0,
@@ -573,7 +600,7 @@ export default function Receiving() {
                 className={`tab ${purchaseType === "product" ? "tab-active bg-blue-900 text-white" : ""}`}
                 onClick={() => setPurchaseType("product")}
               >
-                Products
+                Sell
               </button>
 
               <button
@@ -757,6 +784,16 @@ export default function Receiving() {
                               : "text-orange-600"
                           }>
                             {remaining} {unit}
+                          </td>
+
+                          <td>
+                            {conversion ? (
+                              <span className="text-xs font-medium text-slate-600">
+                                1 {unit} = {getConversionFactor(product)} {saleUnit}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
                           </td>
 
                           <td>
@@ -1066,8 +1103,11 @@ export default function Receiving() {
                 <>
                   {activePurchase &&
                     !activePurchase.product?.haveExpiredDate &&
+                    !activePurchase.product?.nonPerishable &&
                     !getPurchaseItem(activePurchase, selectedItemIndex)
-                      ?.product?.haveExpiredDate && (
+                      ?.product?.haveExpiredDate &&
+                    !getPurchaseItem(activePurchase, selectedItemIndex)
+                      ?.product?.nonPerishable && (
                       <fieldset className="fieldset">
                         <legend className="fieldset-legend">
                           Expiry date

@@ -42,6 +42,41 @@ export async function GET(request: NextRequest) {
       .populate('cart.productId', 'productName')
       .sort({ saleDate: -1 });
 
+    // ── Lookup nomor invoice untuk setiap Order produk ──
+    const orderIds = orders.map(o => o._id);
+    const orderNumbers = orders.map(o => o.salesOrderNumber).filter(Boolean);
+    const productInvoices = orderIds.length > 0
+      ? await Invoice.find({
+          companyId: cid,
+          invoiceType: { $ne: 'service' },
+          void: { $ne: true },
+          $or: [
+            { salesOrderId: { $in: orderIds } },
+            ...(orderNumbers.length > 0 ? [{ salesOrderNumber: { $in: orderNumbers } }] : [])
+          ]
+        })
+          .select('salesOrderId salesOrderNumber invoiceNumber status date')
+          .sort({ date: -1 })
+      : [];
+
+    const invoiceByOrderId = new Map<string, { invoiceNumber: string; status?: string }>();
+    const invoiceByOrderNumber = new Map<string, { invoiceNumber: string; status?: string }>();
+    for (const inv of productInvoices) {
+      const idKey = inv.salesOrderId?.toString();
+      if (idKey) {
+        const existing = invoiceByOrderId.get(idKey);
+        if (!existing || (existing.status !== 'active' && inv.status === 'active')) {
+          invoiceByOrderId.set(idKey, { invoiceNumber: inv.invoiceNumber, status: inv.status });
+        }
+      }
+      if (inv.salesOrderNumber) {
+        const existing = invoiceByOrderNumber.get(inv.salesOrderNumber);
+        if (!existing || (existing.status !== 'active' && inv.status === 'active')) {
+          invoiceByOrderNumber.set(inv.salesOrderNumber, { invoiceNumber: inv.invoiceNumber, status: inv.status });
+        }
+      }
+    }
+
     // ── Service: ambil dari Invoice service aktif dalam rentang tanggal ──
     const serviceInvoices = await Invoice.aggregate([
       {
@@ -201,13 +236,31 @@ export async function GET(request: NextRequest) {
     for (const order of orders) {
       if (!order.cart || order.cart.length === 0) continue;
 
+      const overallSubtotal = order.cart.reduce((sum: number, c: any) => sum + (Number(c.subTotal) || 0), 0);
+      const discountType = order.discountType || 'none';
+      const discountValue = Number(order.discountValue) || 0;
+
+      let overallDiscount = 0;
+      if (discountType === 'percent') {
+        overallDiscount = overallSubtotal * (discountValue / 100);
+      } else if (discountType === 'fixed') {
+        overallDiscount = discountValue;
+      }
+      const orderAfterDiscount = Math.max(0, overallSubtotal - overallDiscount);
+      const discountRatio = overallSubtotal > 0 ? orderAfterDiscount / overallSubtotal : 1;
+      const invoiceNumber =
+        invoiceByOrderId.get(order._id.toString())?.invoiceNumber ||
+        invoiceByOrderNumber.get(order.salesOrderNumber)?.invoiceNumber ||
+        '';
+
       for (let i = 0; i < order.cart.length; i++) {
         const item = order.cart[i];
         if (!item.productId) continue;
 
         const pn = item.productId.productName || 'Unknown Product';
         const qty = item.qty || 0;
-        const subTotal = item.subTotal || 0;
+        const rawSubTotal = Number(item.subTotal) || 0;
+        const subTotal = Math.round(rawSubTotal * discountRatio);
 
         if (!summary[pn]) summary[pn] = { qty: 0, subTotal: 0 };
         summary[pn].qty += qty;
@@ -216,6 +269,7 @@ export async function GET(request: NextRequest) {
         reportData.push({
           id: `${order._id.toString()}-${i}`,
           transactionNumber: order.salesOrderNumber,
+          invoiceNumber: invoiceNumber,
           date: order.saleDate,
           customerName: order.customerId?.customerName || order.customCustomer?.name || 'Walk-in Customer',
           productName: pn,

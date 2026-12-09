@@ -46,6 +46,9 @@ const orderSchema = new mongoose.Schema({
       unitCost: { type: Number, required: false, default: 0 },
       totalCost: { type: Number, required: false, default: 0 },
       isCostOverridden: { type: Boolean, required: false, default: false },
+      batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Batche', required: false },
+      batchIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Batche' }],
+      purchaseOrderNumber: { type: String, required: false },
       payAmount: { type: Number, required: false },
       taxes: [
         {

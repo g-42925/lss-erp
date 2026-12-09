@@ -10,6 +10,7 @@ import Companie from '@/models/Companie'
 import Product from '@/models/Product'
 import Reservation from '@/models/Reservation'
 import Warehouse from '@/models/Warehouse'
+import Purchase from '@/models/Purchase'
 import { generateInvoiceNumber } from '@/lib/invoice'
 import mongoose from "mongoose";
 
@@ -18,54 +19,103 @@ export async function GET(request: NextRequest) {
 		await connectToDatabase()
 		const url = new URL(request.url)
 		const prod = url.searchParams.get("prod")
+		if (!prod || !mongoose.Types.ObjectId.isValid(prod)) {
+			return NextResponse.json({ noResult: false, message: "invalid product", result: [], error: false })
+		}
 		const pr = await Product.findById(prod)
+		if (!pr) {
+			return NextResponse.json({ noResult: false, message: "product not found", result: [], error: false })
+		}
 
-		const locId = url.searchParams.get("locationId")
+		const rawLocId = url.searchParams.get("locationId")
+		const locId = rawLocId && rawLocId !== "null" && rawLocId !== "undefined" && mongoose.Types.ObjectId.isValid(rawLocId)
+			? rawLocId
+			: null
 
-		const result = await Warehouse.aggregate([
-			{
-				$match: locId ? { locationId: new mongoose.Types.ObjectId(locId) } : {}
-			},
-			{
-				$lookup: {
-					as: "batches",
-					from: "batches",
-					let: { warehouseId: "$_id" },
-					pipeline: [
-						{
-							$match: {
-								$expr: {
-									$and: [
-										{ $eq: ["$warehouseId", "$$warehouseId"] },
-										{ $eq: ["$productId", pr._id] }
-									]
+		const inactiveStatuses = new Set(['DEPLETED', 'EXPIRED', 'INACTIVE', 'QUARANTINE', 'REJECTED'])
+		const allBatches = await Batches.collection
+			.find({ $or: [{ productId: pr._id }, { productId: String(pr._id) }] })
+			.sort({ createdAt: 1 })
+			.toArray()
+		const activeBatches = allBatches
+			.map((b: any) => {
+				const accumulative = Number(b.accumulative ?? b.qty) || 0
+				const outQty = Number(b.outQty) || 0
+				const reserved = Number(b.reserved) || 0
+				const freeQty = accumulative - outQty - reserved
+				return { ...b, accumulative, outQty, reserved, freeQty }
+			})
+			.filter((b: any) => !inactiveStatuses.has(String(b.status || '').toUpperCase()) && b.freeQty > 0)
+
+		const buildWarehouseResult = (warehouses: any[]) => {
+			return warehouses
+				.map((w: any) => {
+					const whIdStr = String(w._id)
+					const whLocStr = String(w.locationId || '')
+					const whBatches = activeBatches.filter((b: any) => {
+						if (b.warehouseId) return String(b.warehouseId) === whIdStr
+						return whLocStr !== '' && String(b.locationId || '') === whLocStr
+					})
+					const available = whBatches.reduce((sum: number, b: any) => sum + b.freeQty, 0)
+					return {
+						...w,
+						batches: whBatches,
+						available,
+					}
+				})
+				.filter((w: any) => w.available > 0)
+		}
+
+		const scopedWarehouses = await Warehouse.find(
+			locId ? { locationId: new mongoose.Types.ObjectId(locId) } : {}
+		).lean() as any[]
+
+		let result = buildWarehouseResult(scopedWarehouses)
+		if (locId && result.length === 0) {
+			const allWarehouses = await Warehouse.find({}).lean() as any[]
+			result = buildWarehouseResult(allWarehouses)
+		}
+
+		// Backfill unitCost from Purchase for legacy batches without unitCost
+		const poNumbers = Array.from(
+			new Set(
+				result.flatMap((w: any) =>
+					(w.batches || [])
+						.filter((b: any) => b.unitCost === undefined || b.unitCost === null)
+						.map((b: any) => b.purchaseOrderNumber)
+						.filter(Boolean)
+				)
+			)
+		)
+
+		if (poNumbers.length > 0 && pr) {
+			const purchases = await Purchase.find({ purchaseOrderNumber: { $in: poNumbers } }).lean() as any[]
+			const poMap = new Map(purchases.map((p: any) => [p.purchaseOrderNumber, p]))
+			const factor = Number(pr.conversionValue) || 1
+
+			for (const w of result) {
+				for (const b of (w.batches || [])) {
+					if ((b.unitCost === undefined || b.unitCost === null) && b.purchaseOrderNumber) {
+						const po = poMap.get(b.purchaseOrderNumber)
+						if (po) {
+							let poUnitCost = 0
+							if (Array.isArray(po.items) && po.items.length > 0) {
+								const itm = po.items.find((i: any) => String(i.productId) === String(pr._id))
+								if (itm) {
+									const qty = Number(itm.quantity) || 0
+									const baseTotal = Number(itm.finalPrice) || (Number(itm.pricePerUnit || 0) * qty)
+									poUnitCost = qty > 0 ? baseTotal / qty : (Number(itm.pricePerUnit) || 0)
 								}
+							} else if ((po.quantity || 0) > 0) {
+								const landed = (po.finalPrice || 0) + (po.shippingCost || 0) + (po.taxAmount || 0)
+								poUnitCost = landed / po.quantity
 							}
+							b.unitCost = Math.round(poUnitCost / factor)
 						}
-					],
-				}
-			},
-			{
-				$addFields: {
-					available: {
-						$subtract: [
-							{ $sum: "$batches.accumulative" },
-							{
-								$add: [
-									{ $sum: "$batches.outQty" },
-									{ $sum: "$batches.reserved" }
-								]
-							}
-						]
 					}
 				}
-			},
-			{
-				$match: {
-					available: { $gt: 0 }
-				}
 			}
-		])
+		}
 
 		return NextResponse.json({
 			noResult: false,
@@ -197,6 +247,11 @@ export async function POST(request: NextRequest) {
 					status: 'ACTIVE',
 				}
 				if (warehouseObjId) batchQuery.warehouseId = warehouseObjId
+				if (Array.isArray(item.batchIds) && item.batchIds.length > 0) {
+					batchQuery._id = { $in: item.batchIds.map((bid: any) => new mongoose.Types.ObjectId(bid.toString())) }
+				} else if (item.batchId) {
+					batchQuery._id = new mongoose.Types.ObjectId(item.batchId.toString())
+				}
 
 				const batchList = await Batches.find(batchQuery).sort({ createdAt: 1 })
 
@@ -236,6 +291,11 @@ export async function POST(request: NextRequest) {
 					status: 'ACTIVE',
 				}
 				if (warehouseObjId) batchQuery.warehouseId = warehouseObjId
+				if (Array.isArray(item.batchIds) && item.batchIds.length > 0) {
+					batchQuery._id = { $in: item.batchIds.map((bid: any) => new mongoose.Types.ObjectId(bid.toString())) }
+				} else if (item.batchId) {
+					batchQuery._id = new mongoose.Types.ObjectId(item.batchId.toString())
+				}
 
 				const batchList = await Batches.find(batchQuery).sort({ createdAt: 1 })
 

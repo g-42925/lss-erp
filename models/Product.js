@@ -35,6 +35,9 @@ const ProductSchema = new mongoose.Schema({
   variantName: { type: String, required: false, default: '' },
   brand: { type: String, required: false, default: '' },
   alias: { type: String, required: false },
+  unit: { type: mongoose.Schema.Types.ObjectId, ref: 'PredefinedUnit', required: false },
+  ftb: { type: mongoose.Schema.Types.ObjectId, ref: 'PredefinedUnit', required: false },
+  nonPerishable: { type: Boolean, required: false, default: false }
 });
 
 // Cek apakah model sudah ada (Next.js hot reload bisa bikin error)
