@@ -1622,13 +1622,13 @@ function Purchases() {
         prev.map((p) =>
           p._id === data._id
             ? {
-                ...p,
-                description: data.description,
-                finalPrice: data.finalPrice,
-                vendorId: data.vendorId,
-                vendor: nextVendor || p.vendor,
-                ...(nextDate ? { date: nextDate } : {}),
-              }
+              ...p,
+              description: data.description,
+              finalPrice: data.finalPrice,
+              vendorId: data.vendorId,
+              vendor: nextVendor || p.vendor,
+              ...(nextDate ? { date: nextDate } : {}),
+            }
             : p
         )
       )
@@ -2578,9 +2578,7 @@ function Purchases() {
 
 
                                 <td>
-                                  {
-                                    purchase.link ?? '-'
-                                  }
+                                  <a href={purchase.link ?? '-'}>{purchase.link ?? '-'}</a>
                                 </td>
 
                                 <td

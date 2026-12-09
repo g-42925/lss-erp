@@ -141,6 +141,7 @@ export default function Debt() {
 
   const [vendorPphDebt, setVendorPphDebt] = useState<any>(null)
   const [vendorPphSubmitting, setVendorPphSubmitting] = useState(false)
+  const [vendorPphFile, setVendorPphFile] = useState<File | null>(null)
   const [vendorPphForm, setVendorPphForm] = useState({
     enabled: true,
     taxName: 'PPh',
@@ -148,7 +149,6 @@ export default function Debt() {
     taxBase: 0 as number | string,
     taxAmount: 0 as number | string,
     taxDate: getLocalDateTime().date,
-    taxInvoiceNumber: '',
     alreadyRecordedInCashflow: false,
     cashflowMethod: 'Cash' as 'Cash' | 'Bank',
     cashflowBankAccountId: '',
@@ -317,7 +317,6 @@ export default function Debt() {
       taxDate: hasSaved && existing.taxDate
         ? new Date(existing.taxDate).toISOString().split('T')[0]
         : (debt.date ? new Date(debt.date).toISOString().split('T')[0] : localNow.date),
-      taxInvoiceNumber: hasSaved ? (existing.taxInvoiceNumber || '') : '',
       alreadyRecordedInCashflow: hasSaved ? Boolean(existing.alreadyRecordedInCashflow) : false,
       cashflowMethod: hasSaved && existing.cashflowMethod === 'Bank' ? 'Bank' : 'Cash',
       cashflowBankAccountId: hasSaved && existing.cashflowBankAccountId ? String(existing.cashflowBankAccountId) : '',
@@ -327,6 +326,7 @@ export default function Debt() {
       cashflowTime: hasSaved && existing.cashflowTime ? existing.cashflowTime : localNow.time,
       cashflowNote: hasSaved && existing.cashflowNote ? existing.cashflowNote : defaultNote,
     })
+    setVendorPphFile(null)
     vendorPphRef.current?.showModal()
   }
 
@@ -353,7 +353,6 @@ export default function Debt() {
           taxBase: Number(vendorPphForm.taxBase) || 0,
           taxAmount: taxAmountNum,
           taxDate: vendorPphForm.taxDate,
-          taxInvoiceNumber: vendorPphForm.taxInvoiceNumber,
           alreadyRecordedInCashflow: vendorPphForm.alreadyRecordedInCashflow,
           cashflowMethod: vendorPphForm.cashflowMethod,
           cashflowBankAccountId: vendorPphForm.cashflowMethod === 'Bank' ? vendorPphForm.cashflowBankAccountId : null,
@@ -365,7 +364,23 @@ export default function Debt() {
       })
       const data = await res.json()
       if (!data.error) {
+        if (vendorPphFile) {
+          const uploadFormData = new FormData()
+          uploadFormData.append('invoiceId', vendorPphDebt._id)
+          uploadFormData.append('file', vendorPphFile)
+          const uploadRes = await fetch('/api/web/invoice/pph-proof', {
+            method: 'POST',
+            body: uploadFormData,
+          })
+          const uploadData = await uploadRes.json()
+          if (!uploadRes.ok || uploadData.error) {
+            alert(uploadData.message || 'Pengaturan PPh tersimpan, namun gagal mengupload file bukti potong')
+            fetchDebts()
+            return
+          }
+        }
         alert(data.message || 'Berhasil disimpan')
+        setVendorPphFile(null)
         vendorPphRef.current?.close()
         fetchDebts()
       } else {
@@ -2883,7 +2898,7 @@ export default function Debt() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1">
                   <label className="text-xs font-semibold text-gray-600">Tanggal Laporan Pajak</label>
                   <input
@@ -2893,15 +2908,39 @@ export default function Debt() {
                     onChange={e => setVendorPphForm(prev => ({ ...prev, taxDate: e.target.value }))}
                   />
                 </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-semibold text-gray-600">No. Bukti Potong (Opsional)</label>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-gray-600">Upload Bukti Potong PPh (Opsional)</label>
+                  {vendorPphDebt?.pphProofFile && (
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-xs">
+                      <span className="truncate font-medium text-teal-900">
+                        {vendorPphDebt.pphProofFileName || 'File Bukti Potong PPh'}
+                      </span>
+                      <a
+                        href={vendorPphDebt.pphProofFile}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-xs bg-teal-700 text-white hover:bg-teal-800 border-none shrink-0"
+                      >
+                        Lihat File
+                      </a>
+                    </div>
+                  )}
                   <input
-                    type="text"
-                    className="input input-bordered input-sm w-full"
-                    placeholder="Contoh: BUPOT-001"
-                    value={vendorPphForm.taxInvoiceNumber}
-                    onChange={e => setVendorPphForm(prev => ({ ...prev, taxInvoiceNumber: e.target.value }))}
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
+                    className="file-input file-input-bordered file-input-sm w-full bg-white"
+                    onChange={e => {
+                      const file = e.target.files?.[0] || null
+                      if (file && file.size > 10 * 1024 * 1024) {
+                        alert('Ukuran file maksimal 10 MB')
+                        e.target.value = ''
+                        setVendorPphFile(null)
+                        return
+                      }
+                      setVendorPphFile(file)
+                    }}
                   />
+                  <span className="text-[11px] text-gray-500">Format: PDF, JPG, PNG, WEBP (Maks. 10 MB)</span>
                 </div>
               </div>
 

@@ -23,6 +23,8 @@ type TaxEntry = {
   isPPh?: boolean
   pphDirection?: PphDirection
   partyType?: string
+  pphProofFile?: string
+  pphProofFileName?: string
 }
 
 function getEntryDirection(item: TaxEntry): PphDirection {
@@ -208,6 +210,7 @@ export default function TaxReportPage() {
       'Nilai Pajak (%)': item.taxValue,
       'Nominal Pajak': item.taxAmount,
       'No Faktur / Bukti Potong': item.taxInvoiceNumber || '-',
+      'Link Bukti Potong PPh': item.pphProofFile || '-',
       'Sumber': item.source,
     }))
     const worksheet = XLSX.utils.json_to_sheet(data)
@@ -408,6 +411,7 @@ export default function TaxReportPage() {
                 partyLabel="Pelanggan"
                 amountPrefix="-"
                 amountColor="text-blue-600"
+                showPphProof
               />
             )}
 
@@ -421,6 +425,7 @@ export default function TaxReportPage() {
                 partyLabel="Vendor"
                 amountPrefix="-"
                 amountColor="text-rose-600"
+                showPphProof
               />
             )}
 
@@ -453,6 +458,7 @@ function TaxSectionTable({
   partyLabel,
   amountPrefix,
   amountColor,
+  showPphProof = false,
 }: {
   title: string
   subtitle: string
@@ -462,6 +468,7 @@ function TaxSectionTable({
   partyLabel: string
   amountPrefix: string
   amountColor: string
+  showPphProof?: boolean
 }) {
   const headerBadgeMap = {
     blue: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -503,7 +510,9 @@ function TaxSectionTable({
                 <th className="px-4 py-3 text-left">Tipe Pajak</th>
                 <th className="px-4 py-3 text-right">Tax Base (Subtotal)</th>
                 <th className="px-4 py-3 text-right">Nominal Pajak</th>
-                <th className="px-4 py-3 text-right">No. Faktur / Bupot</th>
+                {showPphProof && (
+                  <th className="px-4 py-3 text-center">Bukti Potong PPh</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
@@ -521,9 +530,23 @@ function TaxSectionTable({
                   <td className={`px-4 py-3.5 text-right font-mono font-bold text-xs ${amountColor}`}>
                     {amountPrefix}{fmtMoney(row.taxAmount)}
                   </td>
-                  <td className="px-4 py-3.5 text-right font-mono text-slate-500 text-xs">
-                    {row.taxInvoiceNumber === '' || !row.taxInvoiceNumber ? '-' : row.taxInvoiceNumber}
-                  </td>
+                  {showPphProof && (
+                    <td className="px-4 py-3.5 text-center text-xs whitespace-nowrap">
+                      {row.pphProofFile ? (
+                        <a
+                          href={row.pphProofFile}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 border border-teal-200"
+                          title={row.pphProofFileName || 'Lihat Bukti Potong PPh'}
+                        >
+                          Lihat File
+                        </a>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

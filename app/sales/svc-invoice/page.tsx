@@ -3,6 +3,7 @@
 import useAuth from "@/store/auth"
 import useFetch from '@/hooks/useFetch'
 import Sidebar from '@/components/sidebar'
+import PphProofModal from '@/components/PphProofModal'
 import Image from "next/image"
 import Link from "next/link";
 
@@ -33,6 +34,7 @@ export default function Invoices() {
   const [vendorInvoices, setVendorInvoices] = useState<any[]>([])
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null)
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null)
+  const [pphProofInvoice, setPphProofInvoice] = useState<any>(null)
   const [selectedMonth, setSelectedMonth] = useState<string>("")
   const [selectedInvoicesToPrint, setSelectedInvoicesToPrint] = useState<string[]>([])
   const [invoicesToPrint, setInvoicesToPrint] = useState<any[]>([])
@@ -709,14 +711,14 @@ export default function Invoices() {
                                         )}
                                       </button>
                                     )}
+
                                     <button
-                                      className={`${s.snapshot?.order ? "text-slate-400 hover:text-slate-600" : "text-purple-600 hover:text-purple-800"} disabled:opacity-50`}
-                                      onClick={() => handleSyncOrder(s)}
-                                      title={s.snapshot?.order ? "Order Synced (Click to re-sync)" : "Sync Order"}
-                                      disabled={syncOrderFn.loading}
+                                      className={s.pphProofFile ? 'text-teal-600 hover:text-teal-800' : 'text-gray-400 hover:text-blue-600'}
+                                      onClick={() => setPphProofInvoice(s)}
+                                      title={s.pphProofFile ? `Bukti Potong PPh: ${s.pphProofFileName || 'Terupload'}` : 'Upload Bukti Potong PPh'}
                                     >
                                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6">
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m6.75 12-3-3m0 0-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
                                       </svg>
                                     </button>
 
@@ -1422,6 +1424,23 @@ export default function Invoices() {
           </div>
         ))}
       </div>
+      <PphProofModal
+        invoice={pphProofInvoice}
+        onClose={() => setPphProofInvoice(null)}
+        onSuccess={(updatedInvoice) => {
+          const patch = (inv: any) =>
+            inv._id === updatedInvoice._id
+              ? {
+                ...inv,
+                pphProofFile: updatedInvoice.pphProofFile,
+                pphProofFileName: updatedInvoice.pphProofFileName,
+                pphProofUploadedAt: updatedInvoice.pphProofUploadedAt,
+              }
+              : inv
+          getInvoicesFn.reset(getInvoicesFn.result?.map(patch))
+          setSearchResult((prev) => prev.map(patch))
+        }}
+      />
     </>
   )
 }

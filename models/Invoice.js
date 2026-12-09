@@ -106,6 +106,20 @@ const invoiceSchema = new mongoose.Schema({
     default: 0
   },
 
+  pphProofFile: {
+    type: String,
+    default: ''
+  },
+
+  pphProofFileName: {
+    type: String,
+    default: ''
+  },
+
+  pphProofUploadedAt: {
+    type: Date
+  },
+
   vendorPphReport: {
     enabled: { type: Boolean, default: false },
     taxName: { type: String, default: '' },
