@@ -2187,6 +2187,63 @@ function Purchases() {
     })
   }
 
+  function canCancelOrderedPo(purchase: any): boolean {
+    if (purchase?.status !== "ordered") return false
+    if ((Number(purchase?.payAmount) || 0) > 0) return false
+    if ((Number(purchase?.receivedQty) || 0) > 0) return false
+    if (
+      Array.isArray(purchase?.items) &&
+      purchase.items.some((it: any) => (Number(it?.receivedQty) || 0) > 0)
+    ) {
+      return false
+    }
+    return true
+  }
+
+  async function cancelPo(purchase: any) {
+    if (!canCancelOrderedPo(purchase)) return
+
+    const poLabel = purchase.purchaseOrderNumber || purchase.tmpPurchaseOrderNumber || ""
+    if (
+      !confirm(
+        `Apakah Anda yakin ingin membatalkan Purchase Order ${poLabel}?`
+      )
+    ) {
+      return
+    }
+
+    const payloadObj = {
+      _id: purchase._id,
+      action: "cancel_po",
+      userId: user,
+    }
+
+    if (
+      await queueIfOffline("void", purchase._id, payloadObj, () => {
+        setPr((current) =>
+          current.map((item) =>
+            item._id === purchase._id ? { ...item, status: "void" } : item
+          )
+        )
+      })
+    ) return
+
+    const payload = JSON.stringify(payloadObj)
+
+    await editFn.fn("", payload, (result) => {
+      if (result === null) return
+
+      setPr((current) =>
+        current.map((item) =>
+          item._id === purchase._id
+            ? { ...item, status: "void" }
+            : item
+        )
+      )
+      refreshPurchases()
+    })
+  }
+
 
   useEffect(() => {
     setFPrice(
@@ -2730,18 +2787,34 @@ function Purchases() {
                                     {/* ORDERED PRODUCT / PROCUREMENT */}
                                     {purchase.status === "ordered" &&
                                       (filterType === "product" || filterType === "procurement") && (
-                                        <button
-                                          type="button"
-                                          className="text-blue-600"
-                                          onClick={() => openEditNonCash(purchase)}
-                                          title="Edit Destinasi Non-Cash"
-                                        >
-                                          <HugeiconsIcon
-                                            icon={Edit03Icon}
-                                            size={24}
-                                            color="currentColor"
-                                          />
-                                        </button>
+                                        <>
+                                          <button
+                                            type="button"
+                                            className="text-blue-600"
+                                            onClick={() => openEditNonCash(purchase)}
+                                            title="Edit Destinasi Non-Cash"
+                                          >
+                                            <HugeiconsIcon
+                                              icon={Edit03Icon}
+                                              size={24}
+                                              color="currentColor"
+                                            />
+                                          </button>
+                                          {canCancelOrderedPo(purchase) && (
+                                            <button
+                                              type="button"
+                                              className="text-red-600 hover:text-red-800"
+                                              onClick={() => cancelPo(purchase)}
+                                              title="Batalkan PO"
+                                            >
+                                              <HugeiconsIcon
+                                                icon={Cancel02Icon}
+                                                size={24}
+                                                color="currentColor"
+                                              />
+                                            </button>
+                                          )}
+                                        </>
                                       )
                                     }
                                     {

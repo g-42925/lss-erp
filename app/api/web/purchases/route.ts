@@ -124,6 +124,83 @@ export async function PUT(request: NextRequest) {
           await Purchase.findByIdAndUpdate(_id, { status: "rejected", ...opStamp });
           return NextResponse.json({ noResult: false, message: "PR rejected", result: true, error: false });
         }
+        case "cancel_po": {
+          const existingForCancel = await Purchase.findById(_id)
+            .select("status payAmount receivedQty items")
+            .lean() as any;
+          if (!existingForCancel) {
+            return NextResponse.json(
+              { noResult: true, message: "Purchase tidak ditemukan", result: false, error: true },
+              { status: 404 }
+            );
+          }
+          if (existingForCancel.status !== "ordered") {
+            return NextResponse.json(
+              {
+                noResult: true,
+                message: `Purchase dengan status "${existingForCancel.status}" tidak dapat dibatalkan. Hanya PO berstatus ordered yang dapat dibatalkan.`,
+                result: false,
+                error: true,
+              },
+              { status: 400 }
+            );
+          }
+
+          const hasPaidAmount = Number(existingForCancel.payAmount || 0) > 0;
+          const hasPaymentLog = await Log.exists({
+            purchaseId: existingForCancel._id,
+            type: "payment",
+            amount: { $gt: 0 },
+          });
+          if (hasPaidAmount || hasPaymentLog) {
+            return NextResponse.json(
+              {
+                noResult: true,
+                message: "Purchase Order yang sudah memiliki pembayaran tidak dapat dibatalkan",
+                result: false,
+                error: true,
+              },
+              { status: 400 }
+            );
+          }
+
+          const hasReceivedTop = Number(existingForCancel.receivedQty || 0) > 0;
+          const hasReceivedItems =
+            Array.isArray(existingForCancel.items) &&
+            existingForCancel.items.some((it: any) => Number(it.receivedQty || 0) > 0);
+          const hasReceivingLog = await ProcurementReceivingLog.exists({
+            purchaseId: existingForCancel._id,
+          });
+          if (hasReceivedTop || hasReceivedItems || hasReceivingLog) {
+            return NextResponse.json(
+              {
+                noResult: true,
+                message: "Purchase Order yang sudah memiliki penerimaan barang tidak dapat dibatalkan",
+                result: false,
+                error: true,
+              },
+              { status: 400 }
+            );
+          }
+
+          const cancelUpdate: any = {
+            status: "void",
+            voidedAt: new Date(),
+            editable: false,
+            ...opStamp,
+          };
+          if (rest.userId) {
+            cancelUpdate.voidedBy = rest.userId;
+          }
+
+          await Purchase.findByIdAndUpdate(_id, cancelUpdate);
+          return NextResponse.json({
+            noResult: false,
+            message: "PO berhasil dibatalkan",
+            result: true,
+            error: false,
+          });
+        }
         case "convert_to_po":
           const prForBal = await Purchase.findById(_id);
           if (rest.payAmount && rest.payAmount > 0 && prForBal) {

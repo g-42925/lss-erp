@@ -28,8 +28,34 @@ type CashflowTransaction = {
 	bankVoucherNumber?: string;
 	time?: string;
 	nonCashDstAccountNumber: string;
-	nonCashDstDescription: string
+	nonCashDstDescription: string;
+	nonCashDst?: {
+		accountNumber?: string;
+		description?: string;
+	} | null;
+};
 
+type JournalEntryLine = {
+	accountCode: string;
+	accountName: string;
+	debit: number;
+	credit: number;
+};
+
+type JournalEntry = {
+	_id: string;
+	entryNumber: string;
+	date: string;
+	time?: string;
+	reference: string;
+	voucherNumber?: string | null;
+	source: string;
+	type: 'in' | 'out' | 'initial';
+	debitLine: JournalEntryLine;
+	creditLine: JournalEntryLine;
+	memo: string;
+	amount: number;
+	tx: CashflowTransaction;
 };
 
 type Summary = {
@@ -61,12 +87,103 @@ const fixBySequence = (voucherNumber: string, sequence?: number | string) => {
 	return `${voucherNumber}-${sequence}`;
 };
 
+const buildJournalEntry = (
+	t: CashflowTransaction,
+	chronologicalIndex: number,
+	bankAccounts: BankAccount[],
+): JournalEntry => {
+	const amount = Number(t.amount || 0);
+	const methodLower = (t.method || '').toLowerCase();
+	const isCash = methodLower.includes('cash') || methodLower === 'tunai';
+
+	const matchedBank = t.bankAccountId
+		? bankAccounts.find((b) => b._id === t.bankAccountId)
+		: undefined;
+	const bankSuffix = matchedBank
+		? `${matchedBank.bank} - ${matchedBank.accountNumber}`
+		: t.method || 'Bank';
+
+	const cashOrBankAccount = isCash
+		? { accountCode: '1110', accountName: 'Kas Tunai' }
+		: { accountCode: '1120', accountName: `Bank ${bankSuffix}` };
+
+	const refClean = t.reference ? t.reference.split('-')[0] : '-';
+	const voucherNo = t.voucherNumber || t.cashVoucherNumber || t.bankVoucherNumber || null;
+	const dstNote = t.nonCashDst?.accountNumber
+		? ` · Rek. Tujuan: ${t.nonCashDst.accountNumber}${t.nonCashDst.description ? ` (${t.nonCashDst.description})` : ''}`
+		: '';
+	const isTransfer = Boolean(t.reference?.toLowerCase().includes('transfer'));
+
+	let debitAccount: { accountCode: string; accountName: string };
+	let creditAccount: { accountCode: string; accountName: string };
+	let memo = '';
+
+	if (t.type === 'initial') {
+		debitAccount = cashOrBankAccount;
+		creditAccount = { accountCode: '3100', accountName: 'Modal / Saldo Awal' };
+		memo = `Saldo awal ${cashOrBankAccount.accountName}${t.reference ? ` — ${t.reference}` : ''}`;
+	} else if (t.source === 'Sales Invoice') {
+		debitAccount = cashOrBankAccount;
+		creditAccount = { accountCode: '1130', accountName: 'Piutang Usaha' };
+		memo = `Pembayaran Invoice ${refClean}${t.from ? ` — ${t.from}` : ''}`;
+	} else if (t.source === 'Purchase Payment') {
+		debitAccount = { accountCode: '2110', accountName: 'Hutang Usaha' };
+		creditAccount = cashOrBankAccount;
+		memo = `Pembayaran hutang ${t.reference || '-'}${t.to ? ` — ${t.to}` : ''}`;
+	} else if (t.source === 'Log') {
+		debitAccount = { accountCode: '5110', accountName: 'Pembelian' };
+		creditAccount = cashOrBankAccount;
+		memo = `Pembelian ${t.reference || '-'}${t.to ? ` — ${t.to}` : ''}`;
+	} else if (t.source === 'Refund') {
+		if (t.type === 'in') {
+			debitAccount = cashOrBankAccount;
+			creditAccount = { accountCode: '5120', accountName: 'Retur Pembelian' };
+			memo = `Refund ${t.reference || '-'}${t.from ? ` — ${t.from}` : ''}`;
+		} else {
+			debitAccount = { accountCode: '4120', accountName: 'Retur Penjualan' };
+			creditAccount = cashOrBankAccount;
+			memo = `Refund ${t.reference || '-'}${t.to ? ` — ${t.to}` : ''}`;
+		}
+	} else if (t.type === 'in') {
+		debitAccount = cashOrBankAccount;
+		creditAccount = {
+			accountCode: '1190',
+			accountName: isTransfer ? 'Mutasi Antar Kas/Bank' : 'Penerimaan Lain-lain',
+		};
+		memo = `${t.reference || 'Penerimaan kas'}${t.from ? ` — ${t.from}` : ''}`;
+	} else {
+		debitAccount = {
+			accountCode: isTransfer ? '1190' : '6100',
+			accountName: isTransfer ? 'Mutasi Antar Kas/Bank' : 'Beban Operasional',
+		};
+		creditAccount = cashOrBankAccount;
+		memo = `${t.reference || 'Pengeluaran kas'}${t.to ? ` — ${t.to}` : ''}`;
+	}
+
+	return {
+		_id: t._id,
+		entryNumber: `GJ-${String(chronologicalIndex + 1).padStart(4, '0')}`,
+		date: t.date,
+		time: t.time,
+		reference: t.reference || '-',
+		voucherNumber: voucherNo,
+		source: t.source,
+		type: t.type,
+		debitLine: { ...debitAccount, debit: amount, credit: 0 },
+		creditLine: { ...creditAccount, debit: 0, credit: amount },
+		memo: `${memo}${dstNote}`,
+		amount,
+		tx: t,
+	};
+};
+
 export default function CashflowReportPage() {
 	const hasHydrated = useAuth(s => s._hasHydrated);
 	const loggedIn = useAuth(s => s.loggedIn);
 	const masterAccountId = useAuth(s => s.masterAccountId);
 
 	const [mode, setMode] = useState<'cash' | 'bank'>('cash');
+	const [viewMode, setViewMode] = useState<'cashflow' | 'journal'>('cashflow');
 	const [startDate, setStartDate] = useState('');
 	const [endDate, setEndDate] = useState('');
 	const [bankAccountId, setBankAccountId] = useState('');
@@ -612,8 +729,63 @@ export default function CashflowReportPage() {
 		}
 	};
 
+	const chronologicalJournalEntries = transactions.map((t, idx) =>
+		buildJournalEntry(t, idx, bankAccounts),
+	);
+	const displayedJournalEntries =
+		sortOrder === 'desc'
+			? [...chronologicalJournalEntries].reverse()
+			: chronologicalJournalEntries;
+	const totalJournalDebit = chronologicalJournalEntries.reduce(
+		(sum, entry) => sum + entry.debitLine.debit,
+		0,
+	);
+	const totalJournalCredit = chronologicalJournalEntries.reduce(
+		(sum, entry) => sum + entry.creditLine.credit,
+		0,
+	);
+
 	function toExcel() {
 		if (transactions.length === 0) return alert('Tidak ada data untuk diexport');
+		if (viewMode === 'journal') {
+			const rows: Record<string, string | number>[] = [];
+			for (const entry of displayedJournalEntries) {
+				const dateStr = new Date(entry.date).toLocaleString('id-ID', {
+					day: '2-digit',
+					month: '2-digit',
+					year: 'numeric',
+				});
+				rows.push({
+					'No. Jurnal': entry.entryNumber,
+					'Tanggal': dateStr,
+					'Referensi': entry.reference,
+					'No. Voucher': entry.voucherNumber || '-',
+					'Sumber': entry.source,
+					'Kode Akun': entry.debitLine.accountCode,
+					'Nama Akun': entry.debitLine.accountName,
+					'Keterangan': entry.memo,
+					'Debit (IDR)': entry.debitLine.debit,
+					'Kredit (IDR)': 0,
+				});
+				rows.push({
+					'No. Jurnal': entry.entryNumber,
+					'Tanggal': dateStr,
+					'Referensi': entry.reference,
+					'No. Voucher': entry.voucherNumber || '-',
+					'Sumber': entry.source,
+					'Kode Akun': entry.creditLine.accountCode,
+					'Nama Akun': `    ${entry.creditLine.accountName}`,
+					'Keterangan': entry.memo,
+					'Debit (IDR)': 0,
+					'Kredit (IDR)': entry.creditLine.credit,
+				});
+			}
+			const worksheet = XLSX.utils.json_to_sheet(rows);
+			const workbook = XLSX.utils.book_new();
+			XLSX.utils.book_append_sheet(workbook, worksheet, `General Journal ${mode.charAt(0).toUpperCase() + mode.slice(1)}`);
+			XLSX.writeFile(workbook, `general-journal-${mode}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+			return;
+		}
 		const displayList = sortOrder === 'desc' ? [...transactions].reverse() : transactions;
 		const data = displayList.map(t => ({
 			'Tanggal': new Date(t.date).toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }),
@@ -749,6 +921,32 @@ export default function CashflowReportPage() {
 
 							<div className="h-6 w-px bg-slate-200 hidden lg:block"></div>
 
+							{/* View Mode Switcher */}
+							<div className="flex bg-slate-100 p-1 rounded-xl shrink-0" title="Mode Tampilan Laporan">
+								<button
+									type="button"
+									onClick={() => setViewMode('cashflow')}
+									className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-all ${viewMode === 'cashflow'
+										? 'bg-white shadow-sm text-indigo-600 font-bold'
+										: 'text-slate-600 hover:text-slate-900'
+										}`}
+								>
+									Cashflow
+								</button>
+								<button
+									type="button"
+									onClick={() => setViewMode('journal')}
+									className={`px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-1.5 ${viewMode === 'journal'
+										? 'bg-white shadow-sm text-indigo-600 font-bold'
+										: 'text-slate-600 hover:text-slate-900'
+										}`}
+								>
+									<span>General Journal</span>
+								</button>
+							</div>
+
+							<div className="h-6 w-px bg-slate-200 hidden lg:block"></div>
+
 							{/* Date Range */}
 							<div className="flex items-center gap-2 shrink-0">
 								<input
@@ -820,6 +1018,29 @@ export default function CashflowReportPage() {
 							<div className="bg-rose-50 text-rose-600 p-4 rounded-xl border border-rose-100 text-xs font-semibold">
 								Error: {error}
 							</div>
+						) : viewMode === 'journal' ? (
+							<div className="grid grid-cols-1 sm:grid-cols-3 gap-4 hidden">
+								<div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-4 relative overflow-hidden">
+									<div className="w-14 h-14 bg-indigo-500/10 rounded-full absolute -right-3 -top-3"></div>
+									<p className="text-indigo-800/70 text-[11px] font-bold uppercase tracking-wider mb-0.5 relative z-10">Total Entri Jurnal</p>
+									<p className="text-2xl font-extrabold text-indigo-700 relative z-10">{chronologicalJournalEntries.length} Entri</p>
+								</div>
+								<div className="bg-emerald-50/60 border border-emerald-100 rounded-2xl p-4 relative overflow-hidden">
+									<div className="w-14 h-14 bg-emerald-500/10 rounded-full absolute -right-3 -top-3"></div>
+									<p className="text-emerald-800/70 text-[11px] font-bold uppercase tracking-wider mb-0.5 relative z-10">Total Debit</p>
+									<p className="text-2xl font-extrabold text-emerald-700 relative z-10">{IDR(totalJournalDebit)}</p>
+								</div>
+								<div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 relative overflow-hidden">
+									<div className="w-14 h-14 bg-slate-500/10 rounded-full absolute -right-3 -top-3"></div>
+									<p className="text-slate-600 text-[11px] font-bold uppercase tracking-wider mb-0.5 relative z-10 flex items-center gap-2">
+										<span>Total Kredit</span>
+										{totalJournalDebit === totalJournalCredit && (
+											<span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">Balanced</span>
+										)}
+									</p>
+									<p className="text-2xl font-extrabold text-slate-800 relative z-10">{IDR(totalJournalCredit)}</p>
+								</div>
+							</div>
 						) : (
 							<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
 								<div className="bg-emerald-50/60 border border-emerald-100 rounded-2xl p-4 relative overflow-hidden">
@@ -842,236 +1063,342 @@ export default function CashflowReportPage() {
 					</div>
 
 					{/* Table */}
-					<div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
-						<div className="overflow-x-auto">
-							<table className="w-full text-center text-xs">
-								<thead className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-									<tr>
-										<th className="p-3.5 whitespace-nowrap">
-											<input type="checkbox" className="checkbox checkbox-sm"
-												onChange={(e) => {
-													if (e.target.checked) {
-														const eligible = transactions.filter(t => t.source === 'Sales Invoice' && t.voucherId);
-														setSelectedTxs(eligible);
-													}
-													else {
-														setSelectedTxs([]);
-													}
-												}}
-												checked={selectedTxs.length > 0 && selectedTxs.length === transactions.filter(t => t.source === 'Sales Invoice' && t.voucherId).length}
-											/>
-										</th>
-										<th className="p-3.5 whitespace-nowrap">Tanggal</th>
-										<th className="p-3.5 whitespace-nowrap">Dari</th>
-										<th className="p-3.5 whitespace-nowrap">Kepada</th>
-										<th className="p-3.5 whitespace-nowrap">Sumber</th>
-										<th className="p-3.5">Referensi</th>
-										<th className="p-3.5 whitespace-nowrap">Akun / Metode</th>
-										<th className="p-3.5 whitespace-nowrap">Tipe</th>
-										<th className="p-3.5 whitespace-nowrap text-right">Jumlah</th>
-										<th className="p-3.5 whitespace-nowrap text-right">Saldo Akhir</th>
-										<th className="p-3.5 whitespace-nowrap text-right">Aksi</th>
-									</tr>
-								</thead>
-								<tbody className="divide-y divide-slate-100">
-									{loading ? (
+					{viewMode === 'journal' ? (
+						<div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+							<div className="overflow-x-auto">
+								<table className="w-full text-left text-xs">
+									<thead className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
 										<tr>
-											<td colSpan={10} className="p-8 text-center text-slate-400 font-medium">Memuat data transaksi...</td>
+											<th className="p-3.5 whitespace-nowrap w-[120px]">Tanggal</th>
+											<th className="p-3.5 whitespace-nowrap w-[180px]">No. Jurnal &amp; Ref</th>
+											<th className="p-3.5">Akun &amp; Keterangan</th>
+											<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Debit (Rp)</th>
+											<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Kredit (Rp)</th>
 										</tr>
-									) : transactions.length === 0 ? (
-										<tr>
-											<td colSpan={10} className="p-8 text-center text-slate-400">Belum ada transaksi pada periode ini.</td>
-										</tr>
-									) : (
-										(sortOrder === 'desc' ? [...transactions].reverse() : transactions).map((t: any, idx: number) => (
-											<tr key={t._id + idx} className="hover:bg-slate-50/60 transition-colors">
-												<td className="p-3.5 whitespace-nowrap text-slate-700">
-													{t.source === 'Sales Invoice' && t.voucherId ? (
-														<input type="checkbox" className="checkbox checkbox-sm"
-															checked={selectedTxs.some(x => x._id === t._id)}
-															onChange={() => toggleSelectTx(t)}
-														/>
-													) : null}
-												</td>
-												<td className="p-3.5 whitespace-nowrap font-medium text-slate-700">
-													{new Date(t.date).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" })}
-													{t.time && t.source != "Sales Invoice" && (
-														<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{t.time}</span>
-													)}
-													{t.source === "Sales Invoice" && (
-														<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{utcToIndonesiaTime(t.date)}</span>
-													)}
-												</td>
-												{
-													t.from && (
-														<td>{t.from} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
-													)
-												}
-												{
-													!t.from && (
-														<td>-</td>
-													)
-												}
-												{
-													t.to && (
-														<td>{t.to} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
-													)
-												}
-												{
-													!t.to && (
-														<td>-</td>
-													)
-												}
-												<td className="p-3.5 whitespace-nowrap">
-													<span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${t.source === 'Manual Entry' ? 'bg-amber-100 text-amber-700'
-														: t.source === 'Purchase Payment' ? 'bg-violet-100 text-violet-700'
-															: t.source === 'Log' ? 'bg-blue-100 text-blue-700'
-																: 'bg-slate-100 text-slate-600'
-														}`}>
-														{t.source}
-													</span>
-												</td>
-												<td className="p-3.5 font-medium text-slate-700">
-													{t.type === "initial" || t.type === "Manual Entry" || t.type === "Sales Invoice" ? t.reference.split('-')[0] : t.reference.split('-')[0]}
-
-
-
-													{t.source === 'Sales Invoice' && (t.voucherNumber || t.bankVoucherId) && (() => {
-														const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-														if (!vId) return null;
-														const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
-														const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
-														return (
-															<span className="block text-[10px] text-slate-400 font-normal">
-																{vNumber}
-															</span>
-														)
-													})()}
-
-
-													{
-														t.source === 'Manual Entry' && (t.voucherId || t.bankVoucherId) && (() => {
-															const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-															if (!vId) return null;
-															const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
-															const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
-															return vNumber ? (
-																<span className="block text-[10px] text-slate-400 font-normal">
-																	Voucher: {vNumber}
-																</span>
-															) : null;
-														})()
-													}
-
-													{
-														t.source === 'Purchase Payment' && (t.voucherId || t.bankVoucherId) && (() => {
-															const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-															if (!vId) return null;
-															const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
-															const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
-															return vNumber ? (
-																<span className="block text-[10px] text-slate-400 font-normal">
-																	Voucher: {vNumber}
-																</span>
-															) : null;
-														})()
-													}
-
-												</td>
-												<td className="p-3.5 font-medium text-slate-600 capitalize whitespace-nowrap">
-													{`${t.method} - ${isDependOnBankId(t.reference.split('-')[1], t?.bankAccountId) || ''}`}
-												</td>
-												<td className="p-3.5 whitespace-nowrap">
-													{t.type === 'in' && <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">IN</span>}
-													{t.type === 'out' && <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">OUT</span>}
-													{t.type === 'initial' && <span className="text-[10px] font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200">INITIAL</span>}
-												</td>
-												<td className={`p-3.5 font-bold text-right whitespace-nowrap ${t.type === 'in' ? 'text-emerald-600' : t.type === 'out' ? 'text-rose-600' : 'text-sky-600'}`}>
-													{t.amount.toLocaleString('id-ID')}
-												</td>
-												<td className="p-3.5 font-bold text-right whitespace-nowrap text-slate-700">
-													{(t.balance || 0).toLocaleString('id-ID')}
-												</td>
-												<td className="p-3.5 text-right">
-													<div className="flex items-center justify-end gap-1.5">
-														{/* Print Voucher button */}
-														{t.source !== 'Manual Entry' && (t.voucherId || t.bankVoucherId || t.cashVoucherId) && (
-															<button
-																type="button"
-																title="Print Voucher"
-																onClick={() => handlePrintInvoiceVoucher(t)}
-																className="btn btn-sm btn-ghost btn-circle text-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
-															>
-																<svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																	<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-																</svg>
-															</button>
+									</thead>
+									<tbody className="divide-y divide-slate-200">
+										{loading ? (
+											<tr>
+												<td colSpan={5} className="p-8 text-center text-slate-400 font-medium">Memuat data jurnal umum...</td>
+											</tr>
+										) : displayedJournalEntries.length === 0 ? (
+											<tr>
+												<td colSpan={5} className="p-8 text-center text-slate-400">Belum ada entri jurnal pada periode ini.</td>
+											</tr>
+										) : (
+											displayedJournalEntries.map((entry, idx) => (
+												<tr key={entry._id + idx} className="hover:bg-slate-50/60 transition-colors align-top">
+													<td className="p-3.5 whitespace-nowrap font-medium text-slate-700">
+														{new Date(entry.date).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" })}
+														{entry.time && entry.source !== "Sales Invoice" && (
+															<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{entry.time}</span>
 														)}
-														{t.source === 'Manual Entry' && (
-															<div className="dropdown dropdown-left z-50">
-																<div tabIndex={0} role="button" className="btn btn-sm btn-ghost btn-circle" title="Opsi">
-																	<svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400 hover:text-slate-600 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-																		<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+														{entry.source === "Sales Invoice" && (
+															<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{utcToIndonesiaTime(entry.date)}</span>
+														)}
+													</td>
+													<td className="p-3.5 whitespace-nowrap">
+														<span className="font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md text-[11px]">
+															{entry.entryNumber}
+														</span>
+														<div className="mt-1.5 text-[11px] font-medium text-slate-700 truncate max-w-[165px]" title={entry.reference}>
+															{entry.reference}
+														</div>
+														{entry.voucherNumber && (
+															<span className="block text-[10px] text-slate-400 mt-0.5">
+																Voucher: {entry.voucherNumber}
+															</span>
+														)}
+														<span className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${entry.source === 'Manual Entry' ? 'bg-amber-100 text-amber-700'
+															: entry.source === 'Purchase Payment' ? 'bg-violet-100 text-violet-700'
+																: entry.source === 'Log' ? 'bg-blue-100 text-blue-700'
+																	: 'bg-slate-100 text-slate-600'
+															}`}>
+															{entry.source}
+														</span>
+													</td>
+													<td className="p-3.5">
+														{/* Debit Line (Flush Left) */}
+														<div className="flex items-center gap-2 font-semibold text-slate-800">
+															<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">DR</span>
+															<span>{entry.debitLine.accountName}</span>
+														</div>
+														{/* Credit Line (Indented) */}
+														<div className="flex items-center gap-2 font-semibold text-slate-700 pl-7 mt-1.5">
+															<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">CR</span>
+															<span>{entry.creditLine.accountName}</span>
+														</div>
+														{/* Explanation / Memo */}
+														<div className="pl-7 mt-1.5 text-[11px] italic text-slate-500">
+															({entry.memo})
+														</div>
+													</td>
+													<td className="p-3.5 text-right font-mono whitespace-nowrap">
+														<div className="font-bold text-emerald-700">
+															{entry.debitLine.debit.toLocaleString('id-ID')}
+														</div>
+														<div className="text-slate-300 mt-1.5">-</div>
+													</td>
+													<td className="p-3.5 text-right font-mono whitespace-nowrap">
+														<div className="text-slate-300">-</div>
+														<div className="font-bold text-rose-700 mt-1.5">
+															{entry.creditLine.credit.toLocaleString('id-ID')}
+														</div>
+													</td>
+												</tr>
+											))
+										)}
+									</tbody>
+									{!loading && displayedJournalEntries.length > 0 && (
+										<tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-xs hidden">
+											<tr>
+												<td colSpan={3} className="p-3.5 text-right uppercase tracking-wider text-slate-600">
+													Total General Journal
+												</td>
+												<td className="p-3.5 text-right font-mono text-emerald-700 whitespace-nowrap">
+													{totalJournalDebit.toLocaleString('id-ID')}
+												</td>
+												<td className="p-3.5 text-right font-mono text-rose-700 whitespace-nowrap">
+													{totalJournalCredit.toLocaleString('id-ID')}
+												</td>
+											</tr>
+										</tfoot>
+									)}
+								</table>
+							</div>
+						</div>
+					) : (
+						<div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+							<div className="overflow-x-auto">
+								<table className="w-full text-center text-xs">
+									<thead className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+										<tr>
+											<th className="p-3.5 whitespace-nowrap">
+												<input type="checkbox" className="checkbox checkbox-sm"
+													onChange={(e) => {
+														if (e.target.checked) {
+															const eligible = transactions.filter(t => t.source === 'Sales Invoice' && t.voucherId);
+															setSelectedTxs(eligible);
+														}
+														else {
+															setSelectedTxs([]);
+														}
+													}}
+													checked={selectedTxs.length > 0 && selectedTxs.length === transactions.filter(t => t.source === 'Sales Invoice' && t.voucherId).length}
+												/>
+											</th>
+											<th className="p-3.5 whitespace-nowrap">Tanggal</th>
+											<th className="p-3.5 whitespace-nowrap">Dari</th>
+											<th className="p-3.5 whitespace-nowrap">Kepada</th>
+											<th className="p-3.5 whitespace-nowrap">Sumber</th>
+											<th className="p-3.5">Referensi</th>
+											<th className="p-3.5 whitespace-nowrap">Akun / Metode</th>
+											<th className="p-3.5 whitespace-nowrap">Tipe</th>
+											<th className="p-3.5 whitespace-nowrap text-right">Jumlah</th>
+											<th className="p-3.5 whitespace-nowrap text-right">Saldo Akhir</th>
+											<th className="p-3.5 whitespace-nowrap text-right">Aksi</th>
+										</tr>
+									</thead>
+									<tbody className="divide-y divide-slate-100">
+										{loading ? (
+											<tr>
+												<td colSpan={10} className="p-8 text-center text-slate-400 font-medium">Memuat data transaksi...</td>
+											</tr>
+										) : transactions.length === 0 ? (
+											<tr>
+												<td colSpan={10} className="p-8 text-center text-slate-400">Belum ada transaksi pada periode ini.</td>
+											</tr>
+										) : (
+											(sortOrder === 'desc' ? [...transactions].reverse() : transactions).map((t: any, idx: number) => (
+												<tr key={t._id + idx} className="hover:bg-slate-50/60 transition-colors">
+													<td className="p-3.5 whitespace-nowrap text-slate-700">
+														{t.source === 'Sales Invoice' && t.voucherId ? (
+															<input type="checkbox" className="checkbox checkbox-sm"
+																checked={selectedTxs.some(x => x._id === t._id)}
+																onChange={() => toggleSelectTx(t)}
+															/>
+														) : null}
+													</td>
+													<td className="p-3.5 whitespace-nowrap font-medium text-slate-700">
+														{new Date(t.date).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" })}
+														{t.time && t.source != "Sales Invoice" && (
+															<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{t.time}</span>
+														)}
+														{t.source === "Sales Invoice" && (
+															<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{utcToIndonesiaTime(t.date)}</span>
+														)}
+													</td>
+													{
+														t.from && (
+															<td>{t.from} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
+														)
+													}
+													{
+														!t.from && (
+															<td>-</td>
+														)
+													}
+													{
+														t.to && (
+															<td>{t.to} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
+														)
+													}
+													{
+														!t.to && (
+															<td>-</td>
+														)
+													}
+													<td className="p-3.5 whitespace-nowrap">
+														<span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${t.source === 'Manual Entry' ? 'bg-amber-100 text-amber-700'
+															: t.source === 'Purchase Payment' ? 'bg-violet-100 text-violet-700'
+																: t.source === 'Log' ? 'bg-blue-100 text-blue-700'
+																	: 'bg-slate-100 text-slate-600'
+															}`}>
+															{t.source}
+														</span>
+													</td>
+													<td className="p-3.5 font-medium text-slate-700">
+														{t.type === "initial" || t.type === "Manual Entry" || t.type === "Sales Invoice" ? t.reference.split('-')[0] : t.reference.split('-')[0]}
+
+
+
+														{t.source === 'Sales Invoice' && (t.voucherNumber || t.bankVoucherId) && (() => {
+															const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+															if (!vId) return null;
+															const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
+															const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
+															return (
+																<span className="block text-[10px] text-slate-400 font-normal">
+																	{vNumber}
+																</span>
+															)
+														})()}
+
+
+														{
+															t.source === 'Manual Entry' && (t.voucherId || t.bankVoucherId) && (() => {
+																const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+																if (!vId) return null;
+																const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
+																const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
+																return vNumber ? (
+																	<span className="block text-[10px] text-slate-400 font-normal">
+																		Voucher: {vNumber}
+																	</span>
+																) : null;
+															})()
+														}
+
+														{
+															t.source === 'Purchase Payment' && (t.voucherId || t.bankVoucherId) && (() => {
+																const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+																if (!vId) return null;
+																const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
+																const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
+																return vNumber ? (
+																	<span className="block text-[10px] text-slate-400 font-normal">
+																		Voucher: {vNumber}
+																	</span>
+																) : null;
+															})()
+														}
+
+													</td>
+													<td className="p-3.5 font-medium text-slate-600 capitalize whitespace-nowrap">
+														{`${t.method} - ${isDependOnBankId(t.reference.split('-')[1], t?.bankAccountId) || ''}`}
+													</td>
+													<td className="p-3.5 whitespace-nowrap">
+														{t.type === 'in' && <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">IN</span>}
+														{t.type === 'out' && <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">OUT</span>}
+														{t.type === 'initial' && <span className="text-[10px] font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200">INITIAL</span>}
+													</td>
+													<td className={`p-3.5 font-bold text-right whitespace-nowrap ${t.type === 'in' ? 'text-emerald-600' : t.type === 'out' ? 'text-rose-600' : 'text-sky-600'}`}>
+														{t.amount.toLocaleString('id-ID')}
+													</td>
+													<td className="p-3.5 font-bold text-right whitespace-nowrap text-slate-700">
+														{(t.balance || 0).toLocaleString('id-ID')}
+													</td>
+													<td className="p-3.5 text-right">
+														<div className="flex items-center justify-end gap-1.5">
+															{/* Print Voucher button */}
+															{t.source !== 'Manual Entry' && (t.voucherId || t.bankVoucherId || t.cashVoucherId) && (
+																<button
+																	type="button"
+																	title="Print Voucher"
+																	onClick={() => handlePrintInvoiceVoucher(t)}
+																	className="btn btn-sm btn-ghost btn-circle text-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+																>
+																	<svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																		<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
 																	</svg>
-																</div>
-																<ul tabIndex={0} className="dropdown-content menu p-2 shadow-xl bg-white rounded-xl w-52 border border-slate-100 z-[100] gap-1 text-left">
-																	{(t.voucherId || t.cashVoucherId || t.bankVoucherId) && (
+																</button>
+															)}
+															{t.source === 'Manual Entry' && (
+																<div className="dropdown dropdown-left z-50">
+																	<div tabIndex={0} role="button" className="btn btn-sm btn-ghost btn-circle" title="Opsi">
+																		<svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400 hover:text-slate-600 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+																			<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+																		</svg>
+																	</div>
+																	<ul tabIndex={0} className="dropdown-content menu p-2 shadow-xl bg-white rounded-xl w-52 border border-slate-100 z-[100] gap-1 text-left">
+																		{(t.voucherId || t.cashVoucherId || t.bankVoucherId) && (
+																			<li>
+																				<button
+																					type="button"
+																					onClick={() => {
+																						const idToPrint = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+																						if (t.cashVoucherId || (t.voucherId && t.method.toLowerCase().includes('cash'))) {
+																							window.open(`/finance/voucher/cash/print/${idToPrint}`, '_blank');
+																						} else if (t.bankVoucherId || t.voucherId) {
+																							window.open(`/finance/voucher/bank/print/${idToPrint}`, '_blank');
+																						}
+																					}}
+																					className="text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
+																				>
+																					<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																						<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+																					</svg>
+																					Print Voucher
+																				</button>
+																			</li>
+																		)}
 																		<li>
 																			<button
 																				type="button"
-																				onClick={() => {
-																					const idToPrint = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-																					if (t.cashVoucherId || (t.voucherId && t.method.toLowerCase().includes('cash'))) {
-																						window.open(`/finance/voucher/cash/print/${idToPrint}`, '_blank');
-																					} else if (t.bankVoucherId || t.voucherId) {
-																						window.open(`/finance/voucher/bank/print/${idToPrint}`, '_blank');
-																					}
-																				}}
-																				className="text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
+																				onClick={() => openEditModal(t)}
+																				className="text-amber-700 hover:bg-amber-50 hover:text-amber-800 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
 																			>
 																				<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																					<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+																					<path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
 																				</svg>
-																				Print Voucher
+																				Edit Entri
 																			</button>
 																		</li>
-																	)}
-																	<li>
-																		<button
-																			type="button"
-																			onClick={() => openEditModal(t)}
-																			className="text-amber-700 hover:bg-amber-50 hover:text-amber-800 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
-																		>
-																			<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																				<path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-																			</svg>
-																			Edit Entri
-																		</button>
-																	</li>
-																	<li>
-																		<button
-																			type="button"
-																			onClick={() => openDeleteModal(t)}
-																			className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
-																		>
-																			<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																				<path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-																			</svg>
-																			Hapus Entri
-																		</button>
-																	</li>
-																</ul>
-															</div>
-														)}
-													</div>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
+																		<li>
+																			<button
+																				type="button"
+																				onClick={() => openDeleteModal(t)}
+																				className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
+																			>
+																				<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																					<path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+																				</svg>
+																				Hapus Entri
+																			</button>
+																		</li>
+																	</ul>
+																</div>
+															)}
+														</div>
+													</td>
+												</tr>
+											))
+										)}
+									</tbody>
+								</table>
+							</div>
 						</div>
-					</div>
+					)}
 
 					{/* Modal Edit Manual Entry */}
 					{showEditModal && (

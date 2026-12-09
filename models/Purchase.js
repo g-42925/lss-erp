@@ -59,7 +59,8 @@ const PurchaseSchema = new mongoose.Schema({
       'approved',
       'ordered',
       'completed',
-      'rejected'
+      'rejected',
+      'void'
     ]
   },
   priceAlert: {
