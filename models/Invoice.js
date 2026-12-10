@@ -79,6 +79,11 @@ const invoiceSchema = new mongoose.Schema({
       bankVoucherId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'VoucherBank'
+      },
+      coaId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Coa',
+        required: false
       }
     }],
     default: []
@@ -195,5 +200,10 @@ const invoiceSchema = new mongoose.Schema({
     },
   },
 });
+
+// prevent Next.js HMR reload issues
+if (mongoose.models.Invoice) {
+  delete mongoose.models.Invoice;
+}
 
 export default mongoose.models.Invoice || mongoose.model("Invoice", invoiceSchema);

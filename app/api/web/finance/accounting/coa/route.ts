@@ -3,9 +3,10 @@ import { connectToDatabase } from "@/lib/mongodb";
 import Coa from "@/models/Coa";
 import Companie from "@/models/Companie";
 import Cashflow from "@/models/Cashflow";
+import Invoice from "@/models/Invoice";
 
 async function getCoasWithCashflowCount(companyId: any) {
-  const [coas, counts] = await Promise.all([
+  const [coas, cashflowCounts, invoicePaymentCounts] = await Promise.all([
     Coa.find({ companyId }).sort({ accountCode: 1 }).lean(),
     Cashflow.aggregate([
       { $match: { companyId, coaId: { $ne: null } } },
@@ -17,14 +18,35 @@ async function getCoasWithCashflowCount(companyId: any) {
         },
       },
     ]),
+    Invoice.aggregate([
+      { $match: { companyId, "paymentHistory.coaId": { $ne: null } } },
+      { $unwind: "$paymentHistory" },
+      {
+        $match: {
+          "paymentHistory.coaId": { $ne: null },
+          "paymentHistory.reverted": { $ne: true },
+        },
+      },
+      {
+        $group: {
+          _id: "$paymentHistory.coaId",
+          count: { $sum: 1 },
+          totalAmount: { $sum: "$paymentHistory.amount" },
+        },
+      },
+    ]),
   ]);
 
-  const statsMap = new Map(
-    counts.map((c: any) => [
-      c._id.toString(),
-      { count: c.count as number, totalAmount: (c.totalAmount as number) || 0 },
-    ])
-  );
+  const statsMap = new Map<string, { count: number; totalAmount: number }>();
+  for (const c of [...cashflowCounts, ...invoicePaymentCounts]) {
+    if (!c._id) continue;
+    const key = c._id.toString();
+    const prev = statsMap.get(key) || { count: 0, totalAmount: 0 };
+    statsMap.set(key, {
+      count: prev.count + (c.count || 0),
+      totalAmount: prev.totalAmount + (c.totalAmount || 0),
+    });
+  }
 
   return coas.map((coa: any) => {
     const stats = statsMap.get(coa._id.toString());

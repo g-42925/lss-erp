@@ -20,11 +20,14 @@ export default function CoaPage() {
   const [cashflowModalOpen, setCashflowModalOpen] = useState(false)
   const [selectedCoa, setSelectedCoa] = useState<any>(null)
   const [cashflows, setCashflows] = useState<any[]>([])
+  const [bankAccounts, setBankAccounts] = useState<any[]>([])
   const [loadingCashflows, setLoadingCashflows] = useState(false)
   const [savingCashflows, setSavingCashflows] = useState(false)
   const [selectedCashflowIds, setSelectedCashflowIds] = useState<string[]>([])
   const [cashflowSearch, setCashflowSearch] = useState("")
   const [cashflowFilter, setCashflowFilter] = useState<'all' | 'in' | 'out' | 'selected' | 'unassigned'>('all')
+  const [accountTypeFilter, setAccountTypeFilter] = useState<'all' | 'Cash' | 'Bank'>('all')
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>("")
 
   const getCoaFn = useFetch<any[], any>({
     url: '',
@@ -109,6 +112,8 @@ export default function CoaPage() {
     setCashflowModalOpen(true)
     setCashflowSearch("")
     setCashflowFilter("all")
+    setAccountTypeFilter("all")
+    setSelectedBankAccountId("")
     setLoadingCashflows(true)
     try {
       const res = await fetch(`/api/web/finance/accounting/coa/cashflows?id=${masterAccountId}`, {
@@ -118,12 +123,17 @@ export default function CoaPage() {
       if (data.error || data.noResult) {
         alert(data.message || "Gagal memuat data cashflow")
         setCashflows([])
+        setBankAccounts([])
         setSelectedCashflowIds([])
       } else {
-        const list = data.result || []
+        const list = data.result?.cashflows || []
+        const banks = data.result?.bankAccounts || []
         setCashflows(list)
+        setBankAccounts(banks)
         setSelectedCashflowIds(
-          list.filter((cf: any) => cf.coaId === coa._id).map((cf: any) => cf._id)
+          list
+            .filter((cf: any) => cf.coaId === coa._id)
+            .map((cf: any) => cf.selectionKey || cf._id)
         )
       }
     } catch (err: any) {
@@ -142,9 +152,16 @@ export default function CoaPage() {
   }
 
   const filteredCashflows = cashflows.filter((cf) => {
+    if (accountTypeFilter === 'Cash' && cf.accountType !== 'Cash') return false
+    if (accountTypeFilter === 'Bank') {
+      if (cf.accountType !== 'Bank') return false
+      if (selectedBankAccountId && cf.bankAccountId !== selectedBankAccountId) return false
+    }
+
     if (cashflowFilter === 'in' && cf.type !== 'in') return false
     if (cashflowFilter === 'out' && cf.type !== 'out') return false
-    if (cashflowFilter === 'selected' && !selectedCashflowIds.includes(cf._id)) return false
+    const key = cf.selectionKey || cf._id
+    if (cashflowFilter === 'selected' && !selectedCashflowIds.includes(key)) return false
     if (cashflowFilter === 'unassigned' && cf.coaId !== null) return false
 
     const q = cashflowSearch.trim().toLowerCase()
@@ -153,7 +170,9 @@ export default function CoaPage() {
       cf.reference,
       cf.from,
       cf.to,
+      cf.source,
       cf.bankName,
+      cf.bankAccountNumber,
       cf.accountType,
       cf.coa?.accountCode,
       cf.coa?.accountName,
@@ -162,7 +181,7 @@ export default function CoaPage() {
   })
 
   function toggleSelectAllFiltered() {
-    const filteredIds = filteredCashflows.map((cf) => cf._id)
+    const filteredIds = filteredCashflows.map((cf) => cf.selectionKey || cf._id)
     const allFilteredSelected =
       filteredIds.length > 0 && filteredIds.every((id) => selectedCashflowIds.includes(id))
 
@@ -177,13 +196,20 @@ export default function CoaPage() {
     if (!selectedCoa || !masterAccountId) return
     setSavingCashflows(true)
     try {
+      const selectedItems = cashflows
+        .filter((cf) => selectedCashflowIds.includes(cf.selectionKey || cf._id))
+        .map((cf) => ({
+          entityType: cf.entityType || 'cashflow',
+          id: cf._id,
+        }))
+
       const res = await fetch('/api/web/finance/accounting/coa/cashflows', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: masterAccountId,
           coaId: selectedCoa._id,
-          cashflowIds: selectedCashflowIds,
+          selectedItems,
         }),
       })
       const data = await res.json()
@@ -444,10 +470,53 @@ export default function CoaPage() {
                   disabled={loadingCashflows || filteredCashflows.length === 0}
                   className="px-4 py-2.5 rounded-xl text-xs font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50 whitespace-nowrap"
                 >
-                  {filteredCashflows.length > 0 && filteredCashflows.every((cf) => selectedCashflowIds.includes(cf._id))
+                  {filteredCashflows.length > 0 && filteredCashflows.every((cf) => selectedCashflowIds.includes(cf.selectionKey || cf._id))
                     ? 'Batal Pilih Semua'
                     : 'Pilih Semua (Terfilter)'}
                 </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-gray-200 w-fit">
+                  {[
+                    { key: 'all', label: 'Semua Jenis' },
+                    { key: 'Cash', label: 'Kas (Cash)' },
+                    { key: 'Bank', label: 'Bank' },
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setAccountTypeFilter(item.key as 'all' | 'Cash' | 'Bank')
+                        if (item.key !== 'Bank') {
+                          setSelectedBankAccountId('')
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        accountTypeFilter === item.key
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                {accountTypeFilter === 'Bank' && (
+                  <select
+                    value={selectedBankAccountId}
+                    onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                    className="flex-1 sm:max-w-xs px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">Semua Rekening Bank ({bankAccounts.length})</option>
+                    {bankAccounts.map((bank) => (
+                      <option key={bank._id} value={bank._id}>
+                        {bank.bank}{bank.accountNumber ? ` - ${bank.accountNumber}` : ''}{bank.holderName ? ` (${bank.holderName})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -485,7 +554,8 @@ export default function CoaPage() {
               ) : (
                 <div className="flex flex-col gap-2">
                   {filteredCashflows.map((cf) => {
-                    const isChecked = selectedCashflowIds.includes(cf._id)
+                    const itemKey = cf.selectionKey || cf._id
+                    const isChecked = selectedCashflowIds.includes(itemKey)
                     const assignedToOther = cf.coaId && cf.coaId !== selectedCoa._id
                     const typeBadge =
                       cf.type === 'in'
@@ -496,7 +566,7 @@ export default function CoaPage() {
 
                     return (
                       <label
-                        key={cf._id}
+                        key={itemKey}
                         className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${isChecked
                           ? 'bg-indigo-50/70 border-indigo-300 shadow-sm'
                           : 'bg-white border-gray-200 hover:bg-gray-50'
@@ -505,7 +575,7 @@ export default function CoaPage() {
                         <input
                           type="checkbox"
                           checked={isChecked}
-                          onChange={() => toggleCashflowSelection(cf._id)}
+                          onChange={() => toggleCashflowSelection(itemKey)}
                           className="mt-1 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
                         />
                         <div className="flex-1 min-w-0">
@@ -514,11 +584,22 @@ export default function CoaPage() {
                               <span className={`px-2 py-0.5 text-[11px] font-bold uppercase rounded-full border ${typeBadge}`}>
                                 {cf.type}
                               </span>
+                              {cf.source && (
+                                <span className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${
+                                  cf.source === 'Sales Invoice'
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : 'bg-gray-50 text-gray-600 border-gray-200'
+                                }`}>
+                                  {cf.source}
+                                </span>
+                              )}
                               <span className="text-xs font-semibold text-gray-500">
                                 {formatDate(cf.date)}{cf.time ? ` • ${cf.time}` : ''}
                               </span>
                               <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md">
-                                {cf.accountType === 'Bank' ? (cf.bankName || 'Bank') : 'Cash'}
+                                {cf.accountType === 'Bank'
+                                  ? `${cf.bankName || 'Bank'}${cf.bankAccountNumber ? ` - ${cf.bankAccountNumber}` : ''}`
+                                  : 'Cash'}
                               </span>
                             </div>
                             <span className={`text-sm font-bold ${cf.type === 'in' ? 'text-emerald-700' : cf.type === 'out' ? 'text-rose-700' : 'text-gray-800'}`}>
@@ -559,7 +640,7 @@ export default function CoaPage() {
                 <span className="font-bold text-indigo-700">
                   Total: {formatRupiah(
                     cashflows
-                      .filter((cf) => selectedCashflowIds.includes(cf._id))
+                      .filter((cf) => selectedCashflowIds.includes(cf.selectionKey || cf._id))
                       .reduce((sum, cf) => sum + (Number(cf.amount) || 0), 0)
                   )}
                 </span>
