@@ -10,11 +10,11 @@ export default function CoaPage() {
   const masterAccountId = useAuth((state) => state.masterAccountId)
   const hasHydrated = useAuth((s) => s._hasHydrated)
   const [openModal, setOpenModal] = useState(false)
-  
+
   const [accountCode, setAccountCode] = useState("")
   const [accountName, setAccountName] = useState("")
   const [category, setCategory] = useState("Asset")
-  
+
   const getCoaFn = useFetch<any[], any>({
     url: '',
     method: 'GET',
@@ -29,7 +29,7 @@ export default function CoaPage() {
 
   useEffect(() => {
     if (masterAccountId && hasHydrated) {
-      getCoaFn.fn(`/api/web/finance/accounting/coa?id=${masterAccountId}`, null, (res: any) => {})
+      getCoaFn.fn(`/api/web/finance/accounting/coa?id=${masterAccountId}`, null, (res: any) => { })
     }
   }, [masterAccountId, hasHydrated])
 
@@ -41,7 +41,7 @@ export default function CoaPage() {
       accountName: accountName,
       category: category
     })
-    
+
     addCoaFn.fn('', payload, (res: any) => {
       setOpenModal(false)
       getCoaFn.reset(res)
@@ -70,9 +70,8 @@ export default function CoaPage() {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center relative z-10">
           <div className="mb-4 sm:mb-0">
             <h1 className="text-3xl font-extrabold text-white tracking-tight">Chart of Accounts</h1>
-            <p className="text-blue-200 mt-1 font-medium">Kelola master data akun (Buku Besar)</p>
           </div>
-          <button 
+          <button
             onClick={() => setOpenModal(true)}
             className="flex items-center gap-2 bg-white text-indigo-900 px-5 py-2.5 rounded-full font-bold shadow-[0_8px_15px_rgba(0,0,0,0.1)] hover:shadow-[0_12px_20px_rgba(0,0,0,0.2)] hover:-translate-y-0.5 transition-all active:scale-95"
           >
@@ -139,15 +138,15 @@ export default function CoaPage() {
               <h3 className="text-xl font-bold text-white">Create New COA</h3>
               <p className="text-indigo-100 text-sm mt-1">Tambahkan akun buku besar baru</p>
             </div>
-            
+
             <form onSubmit={submitCoa} className="p-6 flex flex-col gap-5">
               <div className="flex flex-col gap-2">
                 <label className="text-sm font-bold text-gray-700">Account Code</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   value={accountCode}
                   onChange={e => setAccountCode(e.target.value)}
-                  placeholder="e.g., 100-01" 
+                  placeholder="e.g., 100-01"
                   className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all font-medium"
                   required
                 />
@@ -155,11 +154,11 @@ export default function CoaPage() {
 
               <div className="flex flex-col gap-2">
                 <label className="text-sm font-bold text-gray-700">Account Name</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   value={accountName}
                   onChange={e => setAccountName(e.target.value)}
-                  placeholder="e.g., Kas Kecil" 
+                  placeholder="e.g., Kas Kecil"
                   className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all font-medium"
                   required
                 />
@@ -167,7 +166,7 @@ export default function CoaPage() {
 
               <div className="flex flex-col gap-2">
                 <label className="text-sm font-bold text-gray-700">Category</label>
-                <select 
+                <select
                   value={category}
                   onChange={e => setCategory(e.target.value)}
                   className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all font-medium"
@@ -181,15 +180,15 @@ export default function CoaPage() {
               </div>
 
               <div className="flex flex-row justify-end gap-3 mt-4">
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   onClick={() => setOpenModal(false)}
                   className="px-5 py-2.5 rounded-xl font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors"
                 >
                   Cancel
                 </button>
-                <button 
-                  type="submit" 
+                <button
+                  type="submit"
                   disabled={addCoaFn.loading}
                   className="px-5 py-2.5 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md hover:shadow-lg transition-all disabled:opacity-70 disabled:cursor-not-allowed"
                 >

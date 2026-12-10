@@ -120,6 +120,11 @@ const invoiceSchema = new mongoose.Schema({
     type: Date
   },
 
+  taxInvoiceNumber: {
+    type: String,
+    default: ''
+  },
+
   vendorPphReport: {
     enabled: { type: Boolean, default: false },
     taxName: { type: String, default: '' },

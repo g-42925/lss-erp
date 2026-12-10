@@ -51,21 +51,31 @@ export async function GET(request: NextRequest) {
       invoiceType: 'service'
     }).lean();
 
-    // 3b. Fetch active product/sales invoices to resolve invoiceNumber & pphProofFile for Sales Orders
+    // 3b. Fetch active product/sales invoices to resolve invoiceNumber, taxInvoiceNumber & pphProofFile for Sales Orders
     const productInvoices = await Invoice.find(
       {
         companyId: company._id,
         void: { $ne: true },
         invoiceType: { $nin: ['service', 'vendor_manual'] },
       },
-      { salesOrderId: 1, salesOrderNumber: 1, invoiceNumber: 1, pphProofFile: 1, pphProofFileName: 1 }
+      { salesOrderId: 1, salesOrderNumber: 1, invoiceNumber: 1, taxInvoiceNumber: 1, pphProofFile: 1, pphProofFileName: 1 }
     ).lean();
 
     const orderInvoiceById = new Map<string, string>();
     const orderInvoiceBySoNumber = new Map<string, string>();
+    const orderTaxInvoiceById = new Map<string, string>();
+    const orderTaxInvoiceBySoNumber = new Map<string, string>();
     const orderPphProofById = new Map<string, { url: string; fileName: string }>();
     const orderPphProofBySoNumber = new Map<string, { url: string; fileName: string }>();
     for (const pInv of productInvoices as any[]) {
+      if (pInv.taxInvoiceNumber) {
+        if (pInv.salesOrderId) {
+          orderTaxInvoiceById.set(pInv.salesOrderId.toString(), pInv.taxInvoiceNumber);
+        }
+        if (pInv.salesOrderNumber) {
+          orderTaxInvoiceBySoNumber.set(pInv.salesOrderNumber, pInv.taxInvoiceNumber);
+        }
+      }
       if (pInv.pphProofFile) {
         const proof = {
           url: pInv.pphProofFile,
@@ -163,6 +173,10 @@ export async function GET(request: NextRequest) {
               orderInvoiceById.get(order._id.toString()) ||
               (order.salesOrderNumber ? orderInvoiceBySoNumber.get(order.salesOrderNumber) : undefined);
 
+            const invTaxInvoiceNumber =
+              orderTaxInvoiceById.get(order._id.toString()) ||
+              (order.salesOrderNumber ? orderTaxInvoiceBySoNumber.get(order.salesOrderNumber) : undefined);
+
             const pphProof = isPPh
               ? (orderPphProofById.get(order._id.toString()) ||
                 (order.salesOrderNumber ? orderPphProofBySoNumber.get(order.salesOrderNumber) : undefined))
@@ -179,7 +193,7 @@ export async function GET(request: NextRequest) {
               taxAmount,
               subTotal: taxBase,
               source: 'Sales Order',
-              taxInvoiceNumber: order.taxInvoiceNumber || '',
+              taxInvoiceNumber: invTaxInvoiceNumber || order.taxInvoiceNumber || '',
               isPPh,
               pphDirection: isPPh ? 'incoming_reduced' : 'non_pph',
               partyType: 'Pelanggan',
@@ -238,7 +252,7 @@ export async function GET(request: NextRequest) {
           taxName: tn,
           taxValue: 0,
           source: 'Service Order',
-          taxInvoiceNumber: '',
+          taxInvoiceNumber: inv.taxInvoiceNumber || '',
           taxAmount: recalculateTax(recalculateBase(inv, taxBase), inv, taxAmount),
           subTotal: recalculateBase(inv, taxBase),
           isPPh,

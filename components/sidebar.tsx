@@ -287,8 +287,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               {/*<SidebarItem href="/finance/svc-receivable">Service Receivable</SidebarItem>*/}
               <SidebarItem href="/finance/bank-accounts">Bank Accounts</SidebarItem>
               <SidebarItem href="/finance/bank-report">Bank Report</SidebarItem>
-              <SidebarItem href="/finance/log">Finance Log</SidebarItem>
-              <SidebarItem href="/finance/svc-log">Service Log</SidebarItem>
               <SidebarItem href="/finance/inv-logs">Inventory Logs</SidebarItem>
               <li>
                 <details>
@@ -303,9 +301,8 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                 <details>
                   <summary>Accounting</summary>
                   <ul>
-                    <SidebarItem href="/finance/accounting/journal">General Journal</SidebarItem>
-                    <SidebarItem href="/finance/accounting/coa">Master COA</SidebarItem>
-                    <li>
+                    <SidebarItem href="/finance/accounting/coa">COA</SidebarItem>
+                    <li className="hidden">
                       <details>
                         <summary>Reports</summary>
                         <ul>
@@ -353,13 +350,14 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             <ParentMenu
               label="Report"
               links={[
-                "/dashboard/finance/cashflow", "/reports/profit-loss", "/reports/tax",
+                "/dashboard/finance/cashflow", "/reports/journal", "/reports/profit-loss", "/reports/tax",
                 "/reports/product-sell", "/reports/product-purchase",
                 "/finance/report/sell-payment", "/finance/report/purchase-payment",
                 "/reports/stock-report", "/reports/remarks", "/reports/expiry", "/work-orders"
               ]}
             >
               <SidebarItem href="/dashboard/finance/cashflow">Cashflow</SidebarItem>
+              <SidebarItem href="/reports/journal">General Journal</SidebarItem>
               <SidebarItem href="/reports/profit-loss">Profit &amp; Loss</SidebarItem>
               <SidebarItem href="/reports/tax">Tax Report</SidebarItem>
               <SidebarItem href="/reports/product-sell">Product Sales</SidebarItem>

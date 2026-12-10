@@ -63,6 +63,7 @@ const allFeatures = [
   { group: "Master Data", name: "Taxes", link: "/sales/taxes" },
   // Report
   { group: "Report", name: "Cashflow", link: "/dashboard/finance/cashflow" },
+  { group: "Report", name: "General Journal", link: "/reports/journal" },
   { group: "Report", name: "Profit & Loss", link: "/reports/profit-loss" },
   { group: "Report", name: "Tax Report", link: "/reports/tax" },
   { group: "Report", name: "Product Sales", link: "/reports/product-sell" },

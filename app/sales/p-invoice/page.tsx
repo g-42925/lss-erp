@@ -7,6 +7,7 @@ import useFetch from '@/hooks/useFetch'
 import Image from "next/image"
 import Link from "next/link";
 import PphProofModal from "@/components/PphProofModal";
+import TaxInvoiceModal from "@/components/TaxInvoiceModal";
 
 import { useForm } from 'react-hook-form'
 import { useRef, useEffect, useState, useCallback } from 'react'
@@ -34,6 +35,7 @@ export default function Invoices() {
   const invoiceModalRef = useRef<HTMLDialogElement>(null)
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null)
   const [pphProofInvoice, setPphProofInvoice] = useState<any>(null)
+  const [taxInvoiceTarget, setTaxInvoiceTarget] = useState<any>(null)
 
   function openInvoice(invoice: any) {
     console.log(invoice)
@@ -294,6 +296,12 @@ export default function Invoices() {
     return `${taxes[0].value}%`
   }
 
+  function hasPpnTax(invoice: any): boolean {
+    return getInvoiceTaxes(invoice).some((t) =>
+      t.taxName.toLowerCase().includes('ppn')
+    )
+  }
+
   function search(e: React.ChangeEvent<HTMLInputElement>) {
     const v = e.target.value.toLowerCase()
     setSearchQuery(v)
@@ -471,6 +479,17 @@ export default function Invoices() {
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m6.75 12-3-3m0 0-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
                                       </svg>
                                     </button>
+                                    {hasPpnTax(s) && (
+                                      <button
+                                        className={(s.taxInvoiceNumber || s.order?.taxInvoiceNumber) ? 'text-emerald-600 hover:text-emerald-800' : 'text-gray-400 hover:text-emerald-600'}
+                                        onClick={() => setTaxInvoiceTarget(s)}
+                                        title={(s.taxInvoiceNumber || s.order?.taxInvoiceNumber) ? `No. Faktur Pajak: ${s.taxInvoiceNumber || s.order?.taxInvoiceNumber}` : 'Input No. Faktur Pajak'}
+                                      >
+                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6">
+                                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 14.25l6-6m4.5-3.493V21.75l-3.75-1.5-3.75 1.5-3.75-1.5-3.75 1.5V4.757c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0c1.1.128 1.907 1.077 1.907 2.185ZM9.75 9h.008v.008H9.75V9Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm4.125 4.5h.008v.008h-.008V13.5Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
+                                        </svg>
+                                      </button>
+                                    )}
                                   </td>
                                 </tr>
                               )
@@ -881,6 +900,21 @@ export default function Invoices() {
                   pphProofFile: updatedInvoice.pphProofFile,
                   pphProofFileName: updatedInvoice.pphProofFileName,
                   pphProofUploadedAt: updatedInvoice.pphProofUploadedAt,
+                }
+              : inv
+          getInvoicesFn.reset(getInvoicesFn.result?.map(patch))
+          setSearchResult((prev) => prev.map(patch))
+        }}
+      />
+      <TaxInvoiceModal
+        invoice={taxInvoiceTarget}
+        onClose={() => setTaxInvoiceTarget(null)}
+        onSuccess={(updatedInvoice) => {
+          const patch = (inv: any) =>
+            inv._id === updatedInvoice._id
+              ? {
+                  ...inv,
+                  taxInvoiceNumber: updatedInvoice.taxInvoiceNumber,
                 }
               : inv
           getInvoicesFn.reset(getInvoicesFn.result?.map(patch))

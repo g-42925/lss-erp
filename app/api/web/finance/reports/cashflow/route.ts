@@ -13,6 +13,7 @@ import Customer from "@/models/Customer";
 import CashVoucher from "@/models/VoucherCash";
 import BankVoucher from "@/models/VoucherBank";
 import User from "@/models/User";
+import Coa from "@/models/Coa";
 import mongoose from "mongoose";
 
 // export async function GET(request: NextRequest) {
@@ -772,12 +773,14 @@ export async function GET(request: NextRequest) {
 			.populate("bankAccountId", "bank")
 			.populate("cashVoucherId", "voucherNumber")
 			.populate("bankVoucherId", "voucherNumber")
+			.populate("coaId", "accountCode accountName category")
 			.lean();
 
 		for (const entry of manualLogs) {
 			const bankAccount = entry.bankAccountId as any;
 			const cashVoucher = entry.cashVoucherId as any;
 			const bankVoucher = entry.bankVoucherId as any;
+			const coa = entry.coaId as any;
 
 			const methodName =
 				entry.accountType === "Bank"
@@ -807,7 +810,14 @@ export async function GET(request: NextRequest) {
 				bankVoucherNumber: bankVoucher?.voucherNumber ?? null,
 
 				bankAccountId: bankAccount?._id?.toString() ?? "",
-				nonCashDst: methodName != 'Cash' ? entry.nonCashDst : null
+				nonCashDst: methodName != 'Cash' ? entry.nonCashDst : null,
+				coaId: coa?._id?.toString() ?? null,
+				coa: coa ? {
+					_id: coa._id.toString(),
+					accountCode: coa.accountCode,
+					accountName: coa.accountName,
+					category: coa.category,
+				} : null,
 			});
 		}
 
@@ -820,6 +830,8 @@ export async function GET(request: NextRequest) {
 					transaction.from,
 					transaction.to,
 					transaction.reference,
+					transaction.coa?.accountCode,
+					transaction.coa?.accountName,
 				].some((value) =>
 					String(value || "").toLowerCase().includes(search),
 				),
@@ -912,7 +924,7 @@ export async function POST(request: NextRequest) {
 	try {
 		await connectToDatabase();
 		const body = await request.json();
-		const { masterAccountId, nonCashDst, additional, ...rest } = body;
+		const { masterAccountId, nonCashDst, additional, coaId, ...rest } = body;
 
 		if (!masterAccountId) {
 			return NextResponse.json({ error: true, message: "Missing masterAccountId" });
@@ -944,7 +956,8 @@ export async function POST(request: NextRequest) {
 			companyId: company._id,
 			...rest,
 			...additional,
-			...(nonCashDst && { nonCashDst })
+			...(nonCashDst && { nonCashDst }),
+			...(coaId ? { coaId } : {}),
 		};
 
 		await Cashflow.create(cashflowData);
@@ -960,7 +973,7 @@ export async function PUT(request: NextRequest) {
 	try {
 		await connectToDatabase();
 		const body = await request.json();
-		const { id, masterAccountId, nonCashDst, additional, ...rest } = body;
+		const { id, masterAccountId, nonCashDst, additional, coaId, ...rest } = body;
 
 		if (!id) {
 			return NextResponse.json({ error: true, message: "Missing id" });
@@ -969,8 +982,8 @@ export async function PUT(request: NextRequest) {
 		const cashflowData = {
 			...rest,
 			...additional,
-			...(nonCashDst && { nonCashDst })
-
+			...(nonCashDst && { nonCashDst }),
+			coaId: coaId || null,
 		};
 
 		await Cashflow.findByIdAndUpdate(id, cashflowData);

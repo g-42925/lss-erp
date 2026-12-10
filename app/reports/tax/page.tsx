@@ -157,6 +157,11 @@ export default function TaxReportPage() {
       items.some(i => i.taxName === taxTypeFilter && getEntryDirection(i) !== 'non_pph') ||
       taxTypeFilter.toLowerCase().includes('pph'))
 
+  const isSelectedTaxPPN =
+    taxTypeFilter !== 'all' &&
+    !isSelectedTaxPPh &&
+    taxTypeFilter.toLowerCase().includes('ppn')
+
   let filtered = items
 
   if (taxTypeFilter !== 'all') {
@@ -175,6 +180,7 @@ export default function TaxReportPage() {
       r.transactionNumber.toLowerCase().includes(s) ||
       r.customerName.toLowerCase().includes(s) ||
       r.taxName.toLowerCase().includes(s) ||
+      (r.taxInvoiceNumber || '').toLowerCase().includes(s) ||
       (r.source || '').toLowerCase().includes(s)
     )
   }
@@ -439,6 +445,7 @@ export default function TaxReportPage() {
                 partyLabel="Pelanggan"
                 amountPrefix="+"
                 amountColor="text-emerald-600"
+                showTaxInvoiceNumber={isSelectedTaxPPN}
               />
             )}
           </>
@@ -459,6 +466,7 @@ function TaxSectionTable({
   amountPrefix,
   amountColor,
   showPphProof = false,
+  showTaxInvoiceNumber = false,
 }: {
   title: string
   subtitle: string
@@ -469,6 +477,7 @@ function TaxSectionTable({
   amountPrefix: string
   amountColor: string
   showPphProof?: boolean
+  showTaxInvoiceNumber?: boolean
 }) {
   const headerBadgeMap = {
     blue: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -510,6 +519,9 @@ function TaxSectionTable({
                 <th className="px-4 py-3 text-left">Tipe Pajak</th>
                 <th className="px-4 py-3 text-right">Tax Base (Subtotal)</th>
                 <th className="px-4 py-3 text-right">Nominal Pajak</th>
+                {showTaxInvoiceNumber && (
+                  <th className="px-4 py-3 text-left">No. Faktur Pajak</th>
+                )}
                 {showPphProof && (
                   <th className="px-4 py-3 text-center">Bukti Potong PPh</th>
                 )}
@@ -530,6 +542,17 @@ function TaxSectionTable({
                   <td className={`px-4 py-3.5 text-right font-mono font-bold text-xs ${amountColor}`}>
                     {amountPrefix}{fmtMoney(row.taxAmount)}
                   </td>
+                  {showTaxInvoiceNumber && (
+                    <td className="px-4 py-3.5 font-mono text-xs whitespace-nowrap">
+                      {row.taxInvoiceNumber ? (
+                        <span className="inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 border border-emerald-200">
+                          {row.taxInvoiceNumber}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </td>
+                  )}
                   {showPphProof && (
                     <td className="px-4 py-3.5 text-center text-xs whitespace-nowrap">
                       {row.pphProofFile ? (

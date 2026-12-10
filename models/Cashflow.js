@@ -83,6 +83,11 @@ const cashflowSchema = new mongoose.Schema({
       type: String,
       required: false
     }
+  },
+  coaId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Coa',
+    required: false
   }
 }, { timestamps: true });
 
