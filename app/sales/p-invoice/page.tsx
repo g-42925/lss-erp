@@ -60,6 +60,40 @@ export default function Invoices() {
     }
   })
 
+  const syncOrderFn = useFetch<any, any>({
+    url: '/api/web/invoice/sync-order',
+    method: 'POST',
+    onError: (m) => {
+      alert(m)
+    }
+  })
+
+  function handleSyncOrder(invoice: any) {
+    if (!confirm("Are you sure you want to sync order data from Sales Order?")) return;
+    const body = JSON.stringify({ invoiceId: invoice._id });
+    syncOrderFn.fn('', body, (res) => {
+      const updated = res;
+      const applySynced = (inv: any) => {
+        if (inv._id !== updated._id) return inv;
+        const syncedOrder = updated.snapshot?.order;
+        return {
+          ...inv,
+          snapshot: updated.snapshot,
+          order: syncedOrder
+            ? {
+                ...inv.order,
+                ...syncedOrder,
+                customer: syncedOrder.customer || inv.order?.customer,
+              }
+            : inv.order,
+        };
+      };
+      getInvoicesFn.reset(getInvoicesFn.result?.map(applySynced))
+      setSearchResult(searchResult.map(applySynced))
+      alert("Order data synchronized successfully!");
+    })
+  }
+
   const getBankAccountsFn = useFetch<any, any>({
     url: '',
     method: 'GET'
@@ -418,6 +452,16 @@ export default function Invoices() {
                                           )}
                                       </button>
                                     )}
+                                    <button
+                                      className="text-indigo-600 hover:text-indigo-800"
+                                      onClick={() => handleSyncOrder(s)}
+                                      disabled={syncOrderFn.loading}
+                                      title="Sync from Sales Order"
+                                    >
+                                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
+                                      </svg>
+                                    </button>
                                     <button
                                       className={s.pphProofFile ? 'text-teal-600 hover:text-teal-800' : 'text-gray-400 hover:text-blue-600'}
                                       onClick={() => setPphProofInvoice(s)}

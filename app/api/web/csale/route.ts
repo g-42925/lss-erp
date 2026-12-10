@@ -226,7 +226,10 @@ export async function POST(request: NextRequest) {
 					method: params.paymentMethod,
 					date: new Date()
 				}
-			]
+			],
+			snapshot: {
+				order: result.toObject()
+			}
 		})
 
 		// ─── Kelola stock berdasarkan pickup date ────────────────────────

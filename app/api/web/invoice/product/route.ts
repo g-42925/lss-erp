@@ -2,6 +2,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 
 import Companie from '@/models/Companie'
+import Customer from '@/models/Customer'
 import Invoice from '@/models/Invoice'
 import Order from '@/models/Order'
 import ServiceOrder from '@/models/ServiceOrder'
@@ -51,6 +52,14 @@ export async function POST(request: NextRequest) {
       "product"
     );
 
+    const orderSnapshot = order.toObject ? order.toObject() : { ...order };
+    if (order.customerId) {
+      const orderCustomer = await Customer.findById(order.customerId).lean();
+      if (orderCustomer) {
+        orderSnapshot.customer = orderCustomer;
+      }
+    }
+
     const result: any = await Invoice.create({
       ...params,
       companyId: company._id,
@@ -59,6 +68,9 @@ export async function POST(request: NextRequest) {
       invoiceNumber: invoiceNumber,
       paid: false,
       payAmount: 0,
+      snapshot: {
+        order: orderSnapshot,
+      },
     })
 
     const [agg] = await Invoice.aggregate([
@@ -174,6 +186,16 @@ export async function GET(request: NextRequest) {
         $unwind: {
           path: "$order.customer",
           preserveNullAndEmptyArrays: true,
+        }
+      },
+      {
+        $addFields: {
+          "order.customCustomer": {
+            $ifNull: ["$snapshot.order.customCustomer", "$order.customCustomer"]
+          },
+          "order.customer": {
+            $ifNull: ["$snapshot.order.customer", "$order.customer"]
+          }
         }
       },
       {

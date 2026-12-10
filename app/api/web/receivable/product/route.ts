@@ -91,6 +91,16 @@ export async function GET(request: NextRequest) {
       },
       {
         $addFields: {
+          'order.customCustomer': {
+            $ifNull: ['$snapshot.order.customCustomer', '$order.customCustomer']
+          },
+          'order.customer': {
+            $ifNull: ['$snapshot.order.customer', '$order.customer']
+          }
+        }
+      },
+      {
+        $addFields: {
           value: {
             $subtract: [
               {

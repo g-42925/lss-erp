@@ -154,38 +154,6 @@ async function createInvoice({
   });
 }
 
-async function syncLatestInvoiceCustomer(
-  order: { _id: unknown; salesOrderNumber?: string },
-  customer: { bussinessName: string; address: string }
-) {
-  const matchConditions: Array<Record<string, unknown>> = [
-    { salesOrderId: order._id }
-  ];
-  if (order.salesOrderNumber) {
-    matchConditions.push({ salesOrderNumber: order.salesOrderNumber });
-  }
-
-  const latestInvoice = await Invoice.findOne({
-    $or: matchConditions,
-    invoiceType: "service"
-  })
-    .sort({ date: -1, _id: -1 })
-    .select("_id")
-    .lean() as { _id: unknown } | null;
-
-  if (!latestInvoice) return;
-
-  await Invoice.updateOne(
-    { _id: latestInvoice._id },
-    {
-      $set: {
-        "snapshot.order.customCustomer.name": customer.bussinessName,
-        "snapshot.order.customCustomer.address": customer.address
-      }
-    }
-  );
-}
-
 function jsonError(
   message: string,
   status = 500
@@ -587,11 +555,6 @@ export async function GET(
         };
       }> = [];
 
-      const syncedItems: Array<{
-        order: { _id: unknown; salesOrderNumber?: string };
-        customer: { bussinessName: string; address: string };
-      }> = [];
-
       for (const order of orders) {
         if (!order.customerId) continue;
         const customer = customerMap.get(String(order.customerId));
@@ -625,18 +588,11 @@ export async function GET(
               }
             }
           });
-
-          syncedItems.push({ order, customer });
         }
       }
 
       if (bulkOps.length > 0) {
         await ServiceOrder.bulkWrite(bulkOps);
-        await Promise.all(
-          syncedItems.map(({ order, customer }) =>
-            syncLatestInvoiceCustomer(order, customer)
-          )
-        );
       }
     }
 
@@ -727,8 +683,6 @@ export async function PATCH(
             }
           });
 
-          await syncLatestInvoiceCustomer(order, customer);
-
           const existingCustom = order.customCustomer?.toObject
             ? order.customCustomer.toObject()
             : order.customCustomer || {};
@@ -780,8 +734,6 @@ export async function PATCH(
           "customCustomer.address": customer.address
         }
       });
-
-      await syncLatestInvoiceCustomer(order, customer);
 
       const existingCustom = order.customCustomer?.toObject
         ? order.customCustomer.toObject()

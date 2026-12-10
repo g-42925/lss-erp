@@ -2,7 +2,9 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 
 import Invoice from "@/models/Invoice";
+import Order from "@/models/Order";
 import ServiceOrder from "@/models/ServiceOrder";
+import Customer from "@/models/Customer";
 import Tax from "@/models/Tax";
 
 export async function POST(request: NextRequest) {
@@ -17,30 +19,47 @@ export async function POST(request: NextRequest) {
 
     if (!invoice) throw new Error("Invoice not found");
 
-    const so = await ServiceOrder.findOne({
-      salesOrderNumber: invoice.salesOrderNumber
-    });
+    const isProductInvoice = invoice.invoiceType === "product";
 
-    if (!so) throw new Error("Service Order not found");
+    let orderDoc: any = null;
+    if (isProductInvoice) {
+      orderDoc = invoice.salesOrderId
+        ? await Order.findById(invoice.salesOrderId)
+        : await Order.findOne({ salesOrderNumber: invoice.salesOrderNumber });
+      if (!orderDoc) throw new Error("Order not found");
+    } else {
+      orderDoc = invoice.salesOrderId
+        ? await ServiceOrder.findById(invoice.salesOrderId)
+        : await ServiceOrder.findOne({ salesOrderNumber: invoice.salesOrderNumber });
+      if (!orderDoc) throw new Error("Service Order not found");
+    }
+
+    const orderSnapshot = orderDoc.toObject ? orderDoc.toObject() : { ...orderDoc };
+    if (orderDoc.customerId) {
+      const customerDoc = await Customer.findById(orderDoc.customerId).lean();
+      if (customerDoc) {
+        orderSnapshot.customer = customerDoc;
+      }
+    }
 
     const allTaxes = await Tax.find({});
     const newSnapshotTaxes = [];
-    
+
     for (const tax of allTaxes) {
-      const isApplied = so.taxes && so.taxes.some((t: any) => t.taxName === tax.name);
-      
+      const isApplied = orderDoc.taxes && orderDoc.taxes.some((t: any) => t.taxName === tax.name);
+
       newSnapshotTaxes.push({
         name: tax.name,
         percentage: isApplied ? tax.value : 0
       });
     }
-    
+
     invoice.snapshot = {
       ...invoice.snapshot,
       tax: newSnapshotTaxes,
-      order: so
+      order: orderSnapshot
     };
-    
+
     await invoice.save();
 
     return NextResponse.json({
