@@ -769,10 +769,11 @@ export default function CashflowReportPage() {
 									type="button"
 									onClick={handlePrintSelected}
 									disabled={loading || printingSelected || selectedTxs.length === 0}
-									className={`border px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-sm active:scale-95 disabled:opacity-50 flex items-center gap-2 ${selectedTxs.length > 0
+									className={`border px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-sm active:scale-95 disabled:opacity-50 flex items-center gap-2 ${
+										selectedTxs.length > 0
 											? 'bg-slate-900 hover:bg-slate-800 border-slate-900 text-white'
 											: 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
-										}`}
+									}`}
 								>
 									{printingSelected ? (
 										<span className="loading loading-spinner loading-xs" />
@@ -961,249 +962,249 @@ export default function CashflowReportPage() {
 
 					{/* Table */}
 					<div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
-						<div className="overflow-x-auto">
-							<table className="w-full text-center text-xs">
-								<thead className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-									<tr>
-										<th className="p-3.5 whitespace-nowrap">
-											{(() => {
-												const eligible = transactions.filter(t => resolveVoucherRef(t) !== null);
-												return (
-													<input
-														type="checkbox"
-														className="checkbox checkbox-sm"
-														disabled={eligible.length === 0}
-														onChange={(e) => {
-															if (e.target.checked) {
-																setSelectedTxs(eligible);
-															} else {
-																setSelectedTxs([]);
-															}
-														}}
-														checked={eligible.length > 0 && eligible.every(t => selectedTxs.some(x => x._id === t._id))}
-													/>
-												);
-											})()}
-										</th>
-										<th className="p-3.5 whitespace-nowrap">Tanggal</th>
-										<th className="p-3.5 whitespace-nowrap">Dari</th>
-										<th className="p-3.5 whitespace-nowrap">Kepada</th>
-										<th className="p-3.5 whitespace-nowrap">Sumber</th>
-										<th className="p-3.5">Referensi</th>
-										<th className="p-3.5 whitespace-nowrap">Akun / Metode</th>
-										<th className="p-3.5 whitespace-nowrap">Tipe</th>
-										<th className="p-3.5 whitespace-nowrap text-right">Jumlah</th>
-										<th className="p-3.5 whitespace-nowrap text-right">Saldo Akhir</th>
-										<th className="p-3.5 whitespace-nowrap text-right">Aksi</th>
-									</tr>
-								</thead>
-								<tbody className="divide-y divide-slate-100">
-									{loading ? (
+							<div className="overflow-x-auto">
+								<table className="w-full text-center text-xs">
+									<thead className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-500">
 										<tr>
-											<td colSpan={10} className="p-8 text-center text-slate-400 font-medium">Memuat data transaksi...</td>
-										</tr>
-									) : transactions.length === 0 ? (
-										<tr>
-											<td colSpan={10} className="p-8 text-center text-slate-400">Belum ada transaksi pada periode ini.</td>
-										</tr>
-									) : (
-										(sortOrder === 'desc' ? [...transactions].reverse() : transactions).map((t: any, idx: number) => (
-											<tr key={t._id + idx} className="hover:bg-slate-50/60 transition-colors">
-												<td className="p-3.5 whitespace-nowrap text-slate-700">
-													{resolveVoucherRef(t) ? (
+											<th className="p-3.5 whitespace-nowrap">
+												{(() => {
+													const eligible = transactions.filter(t => resolveVoucherRef(t) !== null);
+													return (
 														<input
 															type="checkbox"
 															className="checkbox checkbox-sm"
-															checked={selectedTxs.some(x => x._id === t._id)}
-															onChange={() => toggleSelectTx(t)}
+															disabled={eligible.length === 0}
+															onChange={(e) => {
+																if (e.target.checked) {
+																	setSelectedTxs(eligible);
+																} else {
+																	setSelectedTxs([]);
+																}
+															}}
+															checked={eligible.length > 0 && eligible.every(t => selectedTxs.some(x => x._id === t._id))}
 														/>
-													) : null}
-												</td>
-												<td className="p-3.5 whitespace-nowrap font-medium text-slate-700">
-													{new Date(t.date).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" })}
-													{t.time && t.source != "Sales Invoice" && (
-														<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{t.time}</span>
-													)}
-													{t.source === "Sales Invoice" && (
-														<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{utcToIndonesiaTime(t.date)}</span>
-													)}
-												</td>
-												{
-													t.from && (
-														<td>{t.from} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
-													)
-												}
-												{
-													!t.from && (
-														<td>-</td>
-													)
-												}
-												{
-													t.to && (
-														<td>{t.to} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
-													)
-												}
-												{
-													!t.to && (
-														<td>-</td>
-													)
-												}
-												<td className="p-3.5 whitespace-nowrap">
-													<span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${t.source === 'Manual Entry' ? 'bg-amber-100 text-amber-700'
-														: t.source === 'Purchase Payment' ? 'bg-violet-100 text-violet-700'
-															: t.source === 'Log' ? 'bg-blue-100 text-blue-700'
-																: 'bg-slate-100 text-slate-600'
-														}`}>
-														{t.source}
-													</span>
-												</td>
-												<td className="p-3.5 font-medium text-slate-700">
-													{t.type === "initial" || t.type === "Manual Entry" || t.type === "Sales Invoice" ? t.reference.split('-')[0] : t.reference.split('-')[0]}
-
-
-
-													{t.source === 'Sales Invoice' && (t.voucherNumber || t.bankVoucherId) && (() => {
-														const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-														if (!vId) return null;
-														const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
-														const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
-														return (
-															<span className="block text-[10px] text-slate-400 font-normal">
-																{vNumber}
-															</span>
-														)
-													})()}
-
-
-													{
-														t.source === 'Manual Entry' && (t.voucherId || t.bankVoucherId) && (() => {
-															const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-															if (!vId) return null;
-															const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
-															const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
-															return vNumber ? (
-																<span className="block text-[10px] text-slate-400 font-normal">
-																	Voucher: {vNumber}
-																</span>
-															) : null;
-														})()
-													}
-
-													{t.source === 'Manual Entry' && t.coa && (
-														<span className="block text-[10px] text-indigo-500 font-medium mt-0.5">
-															COA: {t.coa.accountCode} - {t.coa.accountName}
-														</span>
-													)}
-
-													{
-														t.source === 'Purchase Payment' && (t.voucherId || t.bankVoucherId) && (() => {
-															const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-															if (!vId) return null;
-															const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
-															const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
-															return vNumber ? (
-																<span className="block text-[10px] text-slate-400 font-normal">
-																	Voucher: {vNumber}
-																</span>
-															) : null;
-														})()
-													}
-
-												</td>
-												<td className="p-3.5 font-medium text-slate-600 capitalize whitespace-nowrap">
-													{`${t.method} - ${isDependOnBankId(t.reference.split('-')[1], t?.bankAccountId) || ''}`}
-												</td>
-												<td className="p-3.5 whitespace-nowrap">
-													{t.type === 'in' && <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">IN</span>}
-													{t.type === 'out' && <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">OUT</span>}
-													{t.type === 'initial' && <span className="text-[10px] font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200">INITIAL</span>}
-												</td>
-												<td className={`p-3.5 font-bold text-right whitespace-nowrap ${t.type === 'in' ? 'text-emerald-600' : t.type === 'out' ? 'text-rose-600' : 'text-sky-600'}`}>
-													{t.amount.toLocaleString('id-ID')}
-												</td>
-												<td className="p-3.5 font-bold text-right whitespace-nowrap text-slate-700">
-													{(t.balance || 0).toLocaleString('id-ID')}
-												</td>
-												<td className="p-3.5 text-right">
-													<div className="flex items-center justify-end gap-1.5">
-														{/* Print Voucher button */}
-														{t.source !== 'Manual Entry' && (t.voucherId || t.bankVoucherId || t.cashVoucherId) && (
-															<button
-																type="button"
-																title="Print Voucher"
-																onClick={() => handlePrintInvoiceVoucher(t)}
-																className="btn btn-sm btn-ghost btn-circle text-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
-															>
-																<svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																	<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-																</svg>
-															</button>
+													);
+												})()}
+											</th>
+											<th className="p-3.5 whitespace-nowrap">Tanggal</th>
+											<th className="p-3.5 whitespace-nowrap">Dari</th>
+											<th className="p-3.5 whitespace-nowrap">Kepada</th>
+											<th className="p-3.5 whitespace-nowrap">Sumber</th>
+											<th className="p-3.5">Referensi</th>
+											<th className="p-3.5 whitespace-nowrap">Akun / Metode</th>
+											<th className="p-3.5 whitespace-nowrap">Tipe</th>
+											<th className="p-3.5 whitespace-nowrap text-right">Jumlah</th>
+											<th className="p-3.5 whitespace-nowrap text-right">Saldo Akhir</th>
+											<th className="p-3.5 whitespace-nowrap text-right">Aksi</th>
+										</tr>
+									</thead>
+									<tbody className="divide-y divide-slate-100">
+										{loading ? (
+											<tr>
+												<td colSpan={10} className="p-8 text-center text-slate-400 font-medium">Memuat data transaksi...</td>
+											</tr>
+										) : transactions.length === 0 ? (
+											<tr>
+												<td colSpan={10} className="p-8 text-center text-slate-400">Belum ada transaksi pada periode ini.</td>
+											</tr>
+										) : (
+											(sortOrder === 'desc' ? [...transactions].reverse() : transactions).map((t: any, idx: number) => (
+												<tr key={t._id + idx} className="hover:bg-slate-50/60 transition-colors">
+													<td className="p-3.5 whitespace-nowrap text-slate-700">
+														{resolveVoucherRef(t) ? (
+															<input
+																type="checkbox"
+																className="checkbox checkbox-sm"
+																checked={selectedTxs.some(x => x._id === t._id)}
+																onChange={() => toggleSelectTx(t)}
+															/>
+														) : null}
+													</td>
+													<td className="p-3.5 whitespace-nowrap font-medium text-slate-700">
+														{new Date(t.date).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" })}
+														{t.time && t.source != "Sales Invoice" && (
+															<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{t.time}</span>
 														)}
-														{t.source === 'Manual Entry' && (
-															<div className="dropdown dropdown-left z-50">
-																<div tabIndex={0} role="button" className="btn btn-sm btn-ghost btn-circle" title="Opsi">
-																	<svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400 hover:text-slate-600 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-																		<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+														{t.source === "Sales Invoice" && (
+															<span className="block text-[10px] font-normal text-slate-400 mt-0.5">{utcToIndonesiaTime(t.date)}</span>
+														)}
+													</td>
+													{
+														t.from && (
+															<td>{t.from} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
+														)
+													}
+													{
+														!t.from && (
+															<td>-</td>
+														)
+													}
+													{
+														t.to && (
+															<td>{t.to} {t.nonCashDst ? `(${t.nonCashDst?.accountNumber})` : ''}</td>
+														)
+													}
+													{
+														!t.to && (
+															<td>-</td>
+														)
+													}
+													<td className="p-3.5 whitespace-nowrap">
+														<span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${t.source === 'Manual Entry' ? 'bg-amber-100 text-amber-700'
+															: t.source === 'Purchase Payment' ? 'bg-violet-100 text-violet-700'
+																: t.source === 'Log' ? 'bg-blue-100 text-blue-700'
+																	: 'bg-slate-100 text-slate-600'
+															}`}>
+															{t.source}
+														</span>
+													</td>
+													<td className="p-3.5 font-medium text-slate-700">
+														{t.type === "initial" || t.type === "Manual Entry" || t.type === "Sales Invoice" ? t.reference.split('-')[0] : t.reference.split('-')[0]}
+
+
+
+														{t.source === 'Sales Invoice' && (t.voucherNumber || t.bankVoucherId) && (() => {
+															const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+															if (!vId) return null;
+															const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
+															const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
+															return (
+																<span className="block text-[10px] text-slate-400 font-normal">
+																	{vNumber}
+																</span>
+															)
+														})()}
+
+
+														{
+															t.source === 'Manual Entry' && (t.voucherId || t.bankVoucherId) && (() => {
+																const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+																if (!vId) return null;
+																const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
+																const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
+																return vNumber ? (
+																	<span className="block text-[10px] text-slate-400 font-normal">
+																		Voucher: {vNumber}
+																	</span>
+																) : null;
+															})()
+														}
+
+														{t.source === 'Manual Entry' && t.coa && (
+															<span className="block text-[10px] text-indigo-500 font-medium mt-0.5">
+																COA: {t.coa.accountCode} - {t.coa.accountName}
+															</span>
+														)}
+
+														{
+															t.source === 'Purchase Payment' && (t.voucherId || t.bankVoucherId) && (() => {
+																const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+																if (!vId) return null;
+																const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
+																const vNumber = v ? v.voucherNumber : (t.cashVoucherNumber || t.bankVoucherNumber);
+																return vNumber ? (
+																	<span className="block text-[10px] text-slate-400 font-normal">
+																		Voucher: {vNumber}
+																	</span>
+																) : null;
+															})()
+														}
+
+													</td>
+													<td className="p-3.5 font-medium text-slate-600 capitalize whitespace-nowrap">
+														{`${t.method} - ${isDependOnBankId(t.reference.split('-')[1], t?.bankAccountId) || ''}`}
+													</td>
+													<td className="p-3.5 whitespace-nowrap">
+														{t.type === 'in' && <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">IN</span>}
+														{t.type === 'out' && <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">OUT</span>}
+														{t.type === 'initial' && <span className="text-[10px] font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200">INITIAL</span>}
+													</td>
+													<td className={`p-3.5 font-bold text-right whitespace-nowrap ${t.type === 'in' ? 'text-emerald-600' : t.type === 'out' ? 'text-rose-600' : 'text-sky-600'}`}>
+														{t.amount.toLocaleString('id-ID')}
+													</td>
+													<td className="p-3.5 font-bold text-right whitespace-nowrap text-slate-700">
+														{(t.balance || 0).toLocaleString('id-ID')}
+													</td>
+													<td className="p-3.5 text-right">
+														<div className="flex items-center justify-end gap-1.5">
+															{/* Print Voucher button */}
+															{t.source !== 'Manual Entry' && (t.voucherId || t.bankVoucherId || t.cashVoucherId) && (
+																<button
+																	type="button"
+																	title="Print Voucher"
+																	onClick={() => handlePrintInvoiceVoucher(t)}
+																	className="btn btn-sm btn-ghost btn-circle text-indigo-500 hover:bg-indigo-50 hover:text-indigo-700 transition-colors"
+																>
+																	<svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																		<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
 																	</svg>
-																</div>
-																<ul tabIndex={0} className="dropdown-content menu p-2 shadow-xl bg-white rounded-xl w-52 border border-slate-100 z-[100] gap-1 text-left">
-																	{(t.voucherId || t.cashVoucherId || t.bankVoucherId) && (
+																</button>
+															)}
+															{t.source === 'Manual Entry' && (
+																<div className="dropdown dropdown-left z-50">
+																	<div tabIndex={0} role="button" className="btn btn-sm btn-ghost btn-circle" title="Opsi">
+																		<svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400 hover:text-slate-600 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+																			<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+																		</svg>
+																	</div>
+																	<ul tabIndex={0} className="dropdown-content menu p-2 shadow-xl bg-white rounded-xl w-52 border border-slate-100 z-[100] gap-1 text-left">
+																		{(t.voucherId || t.cashVoucherId || t.bankVoucherId) && (
+																			<li>
+																				<button
+																					type="button"
+																					onClick={() => {
+																						const idToPrint = t.voucherId || t.cashVoucherId || t.bankVoucherId;
+																						if (t.cashVoucherId || (t.voucherId && t.method.toLowerCase().includes('cash'))) {
+																							window.open(`/finance/voucher/cash/print/${idToPrint}`, '_blank');
+																						} else if (t.bankVoucherId || t.voucherId) {
+																							window.open(`/finance/voucher/bank/print/${idToPrint}`, '_blank');
+																						}
+																					}}
+																					className="text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
+																				>
+																					<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																						<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+																					</svg>
+																					Print Voucher
+																				</button>
+																			</li>
+																		)}
 																		<li>
 																			<button
 																				type="button"
-																				onClick={() => {
-																					const idToPrint = t.voucherId || t.cashVoucherId || t.bankVoucherId;
-																					if (t.cashVoucherId || (t.voucherId && t.method.toLowerCase().includes('cash'))) {
-																						window.open(`/finance/voucher/cash/print/${idToPrint}`, '_blank');
-																					} else if (t.bankVoucherId || t.voucherId) {
-																						window.open(`/finance/voucher/bank/print/${idToPrint}`, '_blank');
-																					}
-																				}}
-																				className="text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
+																				onClick={() => openEditModal(t)}
+																				className="text-amber-700 hover:bg-amber-50 hover:text-amber-800 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
 																			>
 																				<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																					<path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+																					<path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
 																				</svg>
-																				Print Voucher
+																				Edit Entri
 																			</button>
 																		</li>
-																	)}
-																	<li>
-																		<button
-																			type="button"
-																			onClick={() => openEditModal(t)}
-																			className="text-amber-700 hover:bg-amber-50 hover:text-amber-800 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
-																		>
-																			<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																				<path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-																			</svg>
-																			Edit Entri
-																		</button>
-																	</li>
-																	<li>
-																		<button
-																			type="button"
-																			onClick={() => openDeleteModal(t)}
-																			className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
-																		>
-																			<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																				<path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-																			</svg>
-																			Hapus Entri
-																		</button>
-																	</li>
-																</ul>
-															</div>
-														)}
-													</div>
-												</td>
-											</tr>
-										))
-									)}
-								</tbody>
-							</table>
+																		<li>
+																			<button
+																				type="button"
+																				onClick={() => openDeleteModal(t)}
+																				className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
+																			>
+																				<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																					<path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+																				</svg>
+																				Hapus Entri
+																			</button>
+																		</li>
+																	</ul>
+																</div>
+															)}
+														</div>
+													</td>
+												</tr>
+											))
+										)}
+									</tbody>
+								</table>
+							</div>
 						</div>
-					</div>
 
 					{/* Modal Edit Manual Entry */}
 					{showEditModal && (
