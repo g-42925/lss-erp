@@ -374,8 +374,8 @@ export default function CoaPage() {
                   onChange={e => setCategory(e.target.value)}
                   className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all font-medium"
                 >
-                  <option value="income">Income</option>
-                  <option value="expense">Expense</option>
+                  <option value="Income">Income</option>
+                  <option value="Expense">Expense</option>
                 </select>
               </div>
 
