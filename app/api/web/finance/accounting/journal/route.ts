@@ -31,8 +31,8 @@ export async function GET(request: NextRequest) {
     }
 
     const journals = await Journal.find({ companyId: company._id })
-      .populate('lines.accountId', 'accountCode accountName category')
-      .populate('createdBy', 'name')
+      .populate({ path: 'lines.accountId', model: Coa, select: 'accountCode accountName category' })
+      .populate({ path: 'createdBy', model: User, select: 'name' })
       .sort({ date: -1, createdAt: -1 });
 
     return NextResponse.json({
@@ -157,8 +157,8 @@ export async function POST(request: NextRequest) {
     });
 
     const journals = await Journal.find({ companyId: company._id })
-      .populate('lines.accountId', 'accountCode accountName category')
-      .populate('createdBy', 'name')
+      .populate({ path: 'lines.accountId', model: Coa, select: 'accountCode accountName category' })
+      .populate({ path: 'createdBy', model: User, select: 'name' })
       .sort({ date: -1, createdAt: -1 });
 
     return NextResponse.json({

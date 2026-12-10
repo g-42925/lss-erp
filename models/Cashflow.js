@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+// Ensure referenced Coa model is registered before populate calls
+import './Coa.js';
 
 const cashflowSchema = new mongoose.Schema({
   companyId: {

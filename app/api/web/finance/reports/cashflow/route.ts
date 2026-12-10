@@ -773,7 +773,7 @@ export async function GET(request: NextRequest) {
 			.populate("bankAccountId", "bank")
 			.populate("cashVoucherId", "voucherNumber")
 			.populate("bankVoucherId", "voucherNumber")
-			.populate("coaId", "accountCode accountName category")
+			.populate({ path: "coaId", model: Coa, select: "accountCode accountName category" })
 			.lean();
 
 		for (const entry of manualLogs) {

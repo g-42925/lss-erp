@@ -6,6 +6,13 @@ import useAuth from "@/store/auth";
 import * as XLSX from "xlsx";
 
 // -- Typings --
+type CoaInfo = {
+	_id: string;
+	accountCode: string;
+	accountName: string;
+	category?: string;
+};
+
 type CashflowTransaction = {
 	_id: string;
 	date: string;
@@ -32,6 +39,8 @@ type CashflowTransaction = {
 		accountNumber?: string;
 		description?: string;
 	} | null;
+	coaId?: string | null;
+	coa?: CoaInfo | null;
 };
 
 type JournalEntryLine = {
@@ -54,6 +63,7 @@ type JournalEntry = {
 	creditLine: JournalEntryLine;
 	memo: string;
 	amount: number;
+	coa?: CoaInfo | null;
 	tx: CashflowTransaction;
 };
 
@@ -172,16 +182,20 @@ const buildJournalEntry = (
 		}
 	} else if (t.type === 'in') {
 		debitAccount = cashOrBankAccount;
-		creditAccount = {
-			accountCode: '1190',
-			accountName: isTransfer ? 'Mutasi Antar Kas/Bank' : 'Penerimaan Lain-lain',
-		};
+		creditAccount = t.coa
+			? { accountCode: t.coa.accountCode, accountName: t.coa.accountName }
+			: {
+				accountCode: '1190',
+				accountName: isTransfer ? 'Mutasi Antar Kas/Bank' : 'Penerimaan Lain-lain',
+			};
 		memo = `${t.reference || 'Penerimaan kas'}${t.from ? ` — ${t.from}` : ''}`;
 	} else {
-		debitAccount = {
-			accountCode: isTransfer ? '1190' : '6100',
-			accountName: isTransfer ? 'Mutasi Antar Kas/Bank' : 'Beban Operasional',
-		};
+		debitAccount = t.coa
+			? { accountCode: t.coa.accountCode, accountName: t.coa.accountName }
+			: {
+				accountCode: isTransfer ? '1190' : '6100',
+				accountName: isTransfer ? 'Mutasi Antar Kas/Bank' : 'Beban Operasional',
+			};
 		creditAccount = cashOrBankAccount;
 		memo = `${t.reference || 'Pengeluaran kas'}${t.to ? ` — ${t.to}` : ''}`;
 	}
@@ -199,6 +213,7 @@ const buildJournalEntry = (
 		creditLine: { ...creditAccount, debit: 0, credit: amount },
 		memo: `${memo}${dstNote}`,
 		amount,
+		coa: t.coa ?? null,
 		tx: t,
 	};
 };
@@ -211,12 +226,14 @@ function journalEntriesToExcelRows(entries: JournalEntry[]): Record<string, stri
 			month: '2-digit',
 			year: 'numeric',
 		});
+		const coaLabel = entry.coa ? `${entry.coa.accountCode} - ${entry.coa.accountName}` : '-';
 		rows.push({
 			'No. Jurnal': entry.entryNumber,
 			'Tanggal': dateStr,
 			'Referensi': entry.reference,
 			'No. Voucher': entry.voucherNumber || '-',
 			'Sumber': entry.source,
+			'COA': coaLabel,
 			'Kode Akun': entry.debitLine.accountCode,
 			'Nama Akun': entry.debitLine.accountName,
 			'Keterangan': entry.memo,
@@ -229,6 +246,7 @@ function journalEntriesToExcelRows(entries: JournalEntry[]): Record<string, stri
 			'Referensi': entry.reference,
 			'No. Voucher': entry.voucherNumber || '-',
 			'Sumber': entry.source,
+			'COA': coaLabel,
 			'Kode Akun': entry.creditLine.accountCode,
 			'Nama Akun': `    ${entry.creditLine.accountName}`,
 			'Keterangan': entry.memo,
@@ -432,7 +450,7 @@ export default function GeneralJournalReportPage() {
 				const worksheet = XLSX.utils.json_to_sheet(
 					rows.length > 0
 						? rows
-						: [{ 'No. Jurnal': '-', 'Tanggal': '-', 'Referensi': '-', 'No. Voucher': '-', 'Sumber': '-', 'Kode Akun': '-', 'Nama Akun': 'Tidak ada transaksi', 'Keterangan': '-', 'Debit (IDR)': 0, 'Kredit (IDR)': 0 }],
+						: [{ 'No. Jurnal': '-', 'Tanggal': '-', 'Referensi': '-', 'No. Voucher': '-', 'Sumber': '-', 'COA': '-', 'Kode Akun': '-', 'Nama Akun': 'Tidak ada transaksi', 'Keterangan': '-', 'Debit (IDR)': 0, 'Kredit (IDR)': 0 }],
 				);
 				const rawName = tab.kind === 'cash'
 					? 'Journal Cash'
@@ -512,11 +530,10 @@ export default function GeneralJournalReportPage() {
 							<button
 								type="button"
 								onClick={() => setActiveTabKey(cashTab.key)}
-								className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border ${
-									activeTab.key === cashTab.key
+								className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border ${activeTab.key === cashTab.key
 										? 'bg-emerald-50 border-emerald-200 text-emerald-700 shadow-sm'
 										: 'bg-slate-50/70 border-slate-200/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-								}`}
+									}`}
 							>
 								<span className="w-2 h-2 rounded-full bg-emerald-500"></span>
 								<span>Journal Cash (Tunai)</span>
@@ -533,11 +550,10 @@ export default function GeneralJournalReportPage() {
 											key={bt.key}
 											type="button"
 											onClick={() => setActiveTabKey(bt.key)}
-											className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border ${
-												isSelected
+											className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border ${isSelected
 													? 'bg-indigo-50 border-indigo-200 text-indigo-700 shadow-sm'
 													: 'bg-slate-50/70 border-slate-200/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-											}`}
+												}`}
 										>
 											<span className="w-2 h-2 rounded-full bg-indigo-500"></span>
 											<span>
@@ -660,7 +676,8 @@ export default function GeneralJournalReportPage() {
 								<tr>
 									<th className="p-3.5 whitespace-nowrap w-[120px]">Tanggal</th>
 									<th className="p-3.5 whitespace-nowrap w-[180px]">No. Jurnal &amp; Ref</th>
-									<th className="p-3.5">Akun &amp; Keterangan</th>
+									<th className="p-3.5 whitespace-nowrap w-[280px]">Akun</th>
+									<th className="p-3.5">Keterangan</th>
 									<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Debit (Rp)</th>
 									<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Kredit (Rp)</th>
 								</tr>
@@ -668,13 +685,13 @@ export default function GeneralJournalReportPage() {
 							<tbody className="divide-y divide-slate-200">
 								{loading ? (
 									<tr>
-										<td colSpan={5} className="p-8 text-center text-slate-400 font-medium">
+										<td colSpan={6} className="p-8 text-center text-slate-400 font-medium">
 											Memuat data jurnal umum...
 										</td>
 									</tr>
 								) : displayedJournalEntries.length === 0 ? (
 									<tr>
-										<td colSpan={5} className="p-8 text-center text-slate-400">
+										<td colSpan={6} className="p-8 text-center text-slate-400">
 											Belum ada entri jurnal pada periode ini.
 										</td>
 									</tr>
@@ -714,15 +731,14 @@ export default function GeneralJournalReportPage() {
 													</span>
 												)}
 												<span
-													className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${
-														entry.source === 'Manual Entry'
+													className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${entry.source === 'Manual Entry'
 															? 'bg-amber-100 text-amber-700'
 															: entry.source === 'Purchase Payment'
 																? 'bg-violet-100 text-violet-700'
 																: entry.source === 'Log'
 																	? 'bg-blue-100 text-blue-700'
 																	: 'bg-slate-100 text-slate-600'
-													}`}
+														}`}
 												>
 													{entry.source}
 												</span>
@@ -748,9 +764,27 @@ export default function GeneralJournalReportPage() {
 													</span>
 													<span>{entry.creditLine.accountName}</span>
 												</div>
-												{/* Explanation / Memo */}
-												<div className="pl-7 mt-1.5 text-[11px] italic text-slate-500">
-													({entry.memo})
+												{/* COA Badge */}
+												<div className="mt-2 pl-7">
+													{entry.coa ? (
+														<span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+															<span>COA: {entry.coa.accountCode} - {entry.coa.accountName}</span>
+															{entry.coa.category && (
+																<span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800">
+																	{entry.coa.category}
+																</span>
+															)}
+														</span>
+													) : (
+														<span className="inline-block text-[10px] font-medium text-slate-400">
+															COA: -
+														</span>
+													)}
+												</div>
+											</td>
+											<td className="p-3.5 text-slate-600">
+												<div className="text-[11px] leading-relaxed">
+													{entry.memo}
 												</div>
 											</td>
 											<td className="p-3.5 text-right font-mono whitespace-nowrap">
@@ -772,7 +806,7 @@ export default function GeneralJournalReportPage() {
 							{!loading && displayedJournalEntries.length > 0 && (
 								<tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-xs">
 									<tr>
-										<td colSpan={3} className="p-3.5 text-right uppercase tracking-wider text-slate-600">
+										<td colSpan={4} className="p-3.5 text-right uppercase tracking-wider text-slate-600">
 											Total General Journal
 										</td>
 										<td className="p-3.5 text-right font-mono text-emerald-700 whitespace-nowrap">

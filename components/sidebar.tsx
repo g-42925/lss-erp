@@ -357,7 +357,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               ]}
             >
               <SidebarItem href="/dashboard/finance/cashflow">Cashflow</SidebarItem>
-              <SidebarItem href="/reports/journal">General Journal</SidebarItem>
+              <SidebarItem href="/reports/journal">Journal</SidebarItem>
               <SidebarItem href="/reports/profit-loss">Profit &amp; Loss</SidebarItem>
               <SidebarItem href="/reports/tax">Tax Report</SidebarItem>
               <SidebarItem href="/reports/product-sell">Product Sales</SidebarItem>
