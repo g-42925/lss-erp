@@ -531,8 +531,8 @@ export default function GeneralJournalReportPage() {
 								type="button"
 								onClick={() => setActiveTabKey(cashTab.key)}
 								className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border ${activeTab.key === cashTab.key
-										? 'bg-emerald-50 border-emerald-200 text-emerald-700 shadow-sm'
-										: 'bg-slate-50/70 border-slate-200/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+									? 'bg-emerald-50 border-emerald-200 text-emerald-700 shadow-sm'
+									: 'bg-slate-50/70 border-slate-200/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
 									}`}
 							>
 								<span className="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -541,41 +541,83 @@ export default function GeneralJournalReportPage() {
 
 							<div className="h-6 w-px bg-slate-200 hidden sm:block mx-1"></div>
 
-							{/* Per-Bank Journal Tabs */}
-							<div className="flex flex-wrap items-center gap-2">
-								{bankTabs.map((bt) => {
-									const isSelected = activeTab.key === bt.key;
-									return (
-										<button
-											key={bt.key}
-											type="button"
-											onClick={() => setActiveTabKey(bt.key)}
-											className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border ${isSelected
+							{/* Per-Bank Journal Tabs (button if <= 1 bank, dropdown if > 1 bank) */}
+							{bankTabs.length > 1 ? (
+								<div className="relative inline-flex items-center">
+									<span
+										className={`w-2 h-2 rounded-full absolute left-3.5 pointer-events-none ${activeTab.kind === 'bank' ? 'bg-indigo-500' : 'bg-slate-400'
+											}`}
+									></span>
+									<select
+										aria-label="Pilih Rekening Bank"
+										value={activeTab.kind === 'bank' ? activeTab.key : ''}
+										onChange={(e) => {
+											if (e.target.value) setActiveTabKey(e.target.value);
+										}}
+										className={`appearance-none pl-7 pr-9 py-2 rounded-xl text-sm font-semibold transition-all border cursor-pointer focus:outline-indigo-500 max-w-full sm:max-w-[360px] truncate ${activeTab.kind === 'bank'
+											? 'bg-indigo-50 border-indigo-200 text-indigo-700 shadow-sm'
+											: 'bg-slate-50/70 border-slate-200/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+											}`}
+									>
+										<option value="" disabled>
+											Journal Bank ({bankTabs.length} Rekening)
+										</option>
+										{bankTabs.map((bt) => (
+											<option key={bt.key} value={bt.key}>
+												{bt.kind === 'bank' && bt.bankAccountId
+													? `Bank ${bt.bank.bank} — ${bt.bank.accountNumber}${bt.bank.accountName ? ` (${bt.bank.accountName})` : ''}`
+													: 'Journal Bank'}
+											</option>
+										))}
+									</select>
+									<svg
+										xmlns="http://www.w3.org/2000/svg"
+										fill="none"
+										viewBox="0 0 24 24"
+										strokeWidth="2"
+										stroke="currentColor"
+										className={`w-4 h-4 absolute right-3 pointer-events-none ${activeTab.kind === 'bank' ? 'text-indigo-600' : 'text-slate-400'
+											}`}
+									>
+										<path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+									</svg>
+								</div>
+							) : (
+								<div className="flex flex-wrap items-center gap-2">
+									{bankTabs.map((bt) => {
+										const isSelected = activeTab.key === bt.key;
+										return (
+											<button
+												key={bt.key}
+												type="button"
+												onClick={() => setActiveTabKey(bt.key)}
+												className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border ${isSelected
 													? 'bg-indigo-50 border-indigo-200 text-indigo-700 shadow-sm'
 													: 'bg-slate-50/70 border-slate-200/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-												}`}
-										>
-											<span className="w-2 h-2 rounded-full bg-indigo-500"></span>
-											<span>
-												{bt.kind === 'bank' && bt.bankAccountId
-													? `Bank ${bt.bank.bank} — ${bt.bank.accountNumber}`
-													: 'Journal Bank'}
-											</span>
-											{bt.kind === 'bank' && bt.bankAccountId && bt.bank.accountName && (
-												<span className="text-[11px] font-normal opacity-75 hidden md:inline">
-													({bt.bank.accountName})
+													}`}
+											>
+												<span className="w-2 h-2 rounded-full bg-indigo-500"></span>
+												<span>
+													{bt.kind === 'bank' && bt.bankAccountId
+														? `Bank ${bt.bank.bank} — ${bt.bank.accountNumber}`
+														: 'Journal Bank'}
 												</span>
-											)}
-										</button>
-									);
-								})}
-							</div>
+												{bt.kind === 'bank' && bt.bankAccountId && bt.bank.accountName && (
+													<span className="text-[11px] font-normal opacity-75 hidden md:inline">
+														({bt.bank.accountName})
+													</span>
+												)}
+											</button>
+										);
+									})}
+								</div>
+							)}
 						</div>
 
 						{/* Filter Row */}
-						<div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
+						<div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 hidden">
 							{/* Date Range */}
-							<div className="flex items-center gap-2 shrink-0">
+							<div className="flex items-center gap-2 shrink-0 hidden">
 								<input
 									type="date"
 									value={startDate}
@@ -592,7 +634,7 @@ export default function GeneralJournalReportPage() {
 							</div>
 
 							{/* Search Input */}
-							<div className="relative flex-1 min-w-[240px]">
+							<div className="relative flex-1 min-w-[240px] hidden">
 								<input
 									type="text"
 									value={search}
@@ -675,8 +717,9 @@ export default function GeneralJournalReportPage() {
 							<thead className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
 								<tr>
 									<th className="p-3.5 whitespace-nowrap w-[120px]">Tanggal</th>
-									<th className="p-3.5 whitespace-nowrap w-[180px]">No. Jurnal &amp; Ref</th>
+									<th className="p-3.5 whitespace-nowrap w-[180px]">No. Jurnal</th>
 									<th className="p-3.5 whitespace-nowrap w-[280px]">Akun</th>
+									<th className="p-3.5 whitespace-nowrap w-[280px]">Sumber Dana</th>
 									<th className="p-3.5">Keterangan</th>
 									<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Debit (Rp)</th>
 									<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Kredit (Rp)</th>
@@ -732,16 +775,32 @@ export default function GeneralJournalReportPage() {
 												)}
 												<span
 													className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${entry.source === 'Manual Entry'
-															? 'bg-amber-100 text-amber-700'
-															: entry.source === 'Purchase Payment'
-																? 'bg-violet-100 text-violet-700'
-																: entry.source === 'Log'
-																	? 'bg-blue-100 text-blue-700'
-																	: 'bg-slate-100 text-slate-600'
+														? 'bg-amber-100 text-amber-700'
+														: entry.source === 'Purchase Payment'
+															? 'bg-violet-100 text-violet-700'
+															: entry.source === 'Log'
+																? 'bg-blue-100 text-blue-700'
+																: 'bg-slate-100 text-slate-600'
 														}`}
 												>
 													{entry.source}
 												</span>
+											</td>
+											<td className="p-6 whitespace-nowrap">
+												{entry.coa ? (
+													<>
+														<span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+															<span>{entry.coa.accountName}</span>
+														</span>
+														<span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+															<span>{entry.coa.category}</span>
+														</span>
+													</>
+												) : (
+													<span className="inline-block text-[10px] font-medium text-slate-400">
+														-
+													</span>
+												)}
 											</td>
 											<td className="p-3.5">
 												{/* Debit Line (Flush Left) */}
@@ -763,23 +822,6 @@ export default function GeneralJournalReportPage() {
 														{entry.creditLine.accountCode}
 													</span>
 													<span>{entry.creditLine.accountName}</span>
-												</div>
-												{/* COA Badge */}
-												<div className="mt-2 pl-7">
-													{entry.coa ? (
-														<span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
-															<span>COA: {entry.coa.accountCode} - {entry.coa.accountName}</span>
-															{entry.coa.category && (
-																<span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800">
-																	{entry.coa.category}
-																</span>
-															)}
-														</span>
-													) : (
-														<span className="inline-block text-[10px] font-medium text-slate-400">
-															COA: -
-														</span>
-													)}
 												</div>
 											</td>
 											<td className="p-3.5 text-slate-600">

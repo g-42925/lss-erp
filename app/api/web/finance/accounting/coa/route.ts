@@ -2,6 +2,39 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import Coa from "@/models/Coa";
 import Companie from "@/models/Companie";
+import Cashflow from "@/models/Cashflow";
+
+async function getCoasWithCashflowCount(companyId: any) {
+  const [coas, counts] = await Promise.all([
+    Coa.find({ companyId }).sort({ accountCode: 1 }).lean(),
+    Cashflow.aggregate([
+      { $match: { companyId, coaId: { $ne: null } } },
+      {
+        $group: {
+          _id: "$coaId",
+          count: { $sum: 1 },
+          totalAmount: { $sum: "$amount" },
+        },
+      },
+    ]),
+  ]);
+
+  const statsMap = new Map(
+    counts.map((c: any) => [
+      c._id.toString(),
+      { count: c.count as number, totalAmount: (c.totalAmount as number) || 0 },
+    ])
+  );
+
+  return coas.map((coa: any) => {
+    const stats = statsMap.get(coa._id.toString());
+    return {
+      ...coa,
+      cashflowCount: stats?.count || 0,
+      totalAmount: stats?.totalAmount || 0,
+    };
+  });
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,7 +61,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const coas = await Coa.find({ companyId: company._id }).sort({ accountCode: 1 });
+    const coas = await getCoasWithCashflowCount(company._id);
 
     return NextResponse.json({
       noResult: false,
@@ -108,7 +141,7 @@ export async function POST(request: NextRequest) {
       companyId: company._id
     });
 
-    const coas = await Coa.find({ companyId: company._id }).sort({ accountCode: 1 });
+    const coas = await getCoasWithCashflowCount(company._id);
 
     return NextResponse.json({
       noResult: false,

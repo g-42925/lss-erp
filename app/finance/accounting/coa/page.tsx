@@ -15,6 +15,16 @@ export default function CoaPage() {
   const [accountName, setAccountName] = useState("")
   const [category, setCategory] = useState("Asset")
 
+  // Cashflow assignment modal state
+  const [cashflowModalOpen, setCashflowModalOpen] = useState(false)
+  const [selectedCoa, setSelectedCoa] = useState<any>(null)
+  const [cashflows, setCashflows] = useState<any[]>([])
+  const [loadingCashflows, setLoadingCashflows] = useState(false)
+  const [savingCashflows, setSavingCashflows] = useState(false)
+  const [selectedCashflowIds, setSelectedCashflowIds] = useState<string[]>([])
+  const [cashflowSearch, setCashflowSearch] = useState("")
+  const [cashflowFilter, setCashflowFilter] = useState<'all' | 'in' | 'out' | 'selected' | 'unassigned'>('all')
+
   const getCoaFn = useFetch<any[], any>({
     url: '',
     method: 'GET',
@@ -48,6 +58,120 @@ export default function CoaPage() {
       setAccountCode("")
       setAccountName("")
       setCategory("Asset")
+    })
+  }
+
+  async function openAssignCashflowModal(coa: any) {
+    setSelectedCoa(coa)
+    setCashflowModalOpen(true)
+    setCashflowSearch("")
+    setCashflowFilter("all")
+    setLoadingCashflows(true)
+    try {
+      const res = await fetch(`/api/web/finance/accounting/coa/cashflows?id=${masterAccountId}`, {
+        cache: 'no-store'
+      })
+      const data = await res.json()
+      if (data.error || data.noResult) {
+        alert(data.message || "Gagal memuat data cashflow")
+        setCashflows([])
+        setSelectedCashflowIds([])
+      } else {
+        const list = data.result || []
+        setCashflows(list)
+        setSelectedCashflowIds(
+          list.filter((cf: any) => cf.coaId === coa._id).map((cf: any) => cf._id)
+        )
+      }
+    } catch (err: any) {
+      alert(err?.message || "Terjadi kesalahan saat memuat cashflow")
+    } finally {
+      setLoadingCashflows(false)
+    }
+  }
+
+  function toggleCashflowSelection(cashflowId: string) {
+    setSelectedCashflowIds((prev) =>
+      prev.includes(cashflowId)
+        ? prev.filter((id) => id !== cashflowId)
+        : [...prev, cashflowId]
+    )
+  }
+
+  const filteredCashflows = cashflows.filter((cf) => {
+    if (cashflowFilter === 'in' && cf.type !== 'in') return false
+    if (cashflowFilter === 'out' && cf.type !== 'out') return false
+    if (cashflowFilter === 'selected' && !selectedCashflowIds.includes(cf._id)) return false
+    if (cashflowFilter === 'unassigned' && cf.coaId !== null) return false
+
+    const q = cashflowSearch.trim().toLowerCase()
+    if (!q) return true
+    return [
+      cf.reference,
+      cf.from,
+      cf.to,
+      cf.bankName,
+      cf.accountType,
+      cf.coa?.accountCode,
+      cf.coa?.accountName,
+      String(cf.amount || '')
+    ].some((val) => String(val || '').toLowerCase().includes(q))
+  })
+
+  function toggleSelectAllFiltered() {
+    const filteredIds = filteredCashflows.map((cf) => cf._id)
+    const allFilteredSelected =
+      filteredIds.length > 0 && filteredIds.every((id) => selectedCashflowIds.includes(id))
+
+    if (allFilteredSelected) {
+      setSelectedCashflowIds((prev) => prev.filter((id) => !filteredIds.includes(id)))
+    } else {
+      setSelectedCashflowIds((prev) => Array.from(new Set([...prev, ...filteredIds])))
+    }
+  }
+
+  async function saveCashflowAssignment() {
+    if (!selectedCoa || !masterAccountId) return
+    setSavingCashflows(true)
+    try {
+      const res = await fetch('/api/web/finance/accounting/coa/cashflows', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: masterAccountId,
+          coaId: selectedCoa._id,
+          cashflowIds: selectedCashflowIds,
+        }),
+      })
+      const data = await res.json()
+      if (data.error || data.noResult) {
+        alert(data.message || "Gagal menyimpan pilihan cashflow")
+      } else {
+        setCashflowModalOpen(false)
+        setSelectedCoa(null)
+        getCoaFn.fn(`/api/web/finance/accounting/coa?id=${masterAccountId}`, null, () => {})
+      }
+    } catch (err: any) {
+      alert(err?.message || "Terjadi kesalahan saat menyimpan")
+    } finally {
+      setSavingCashflows(false)
+    }
+  }
+
+  function formatRupiah(amount: number) {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      minimumFractionDigits: 0,
+    }).format(amount || 0)
+  }
+
+  function formatDate(dateStr: string) {
+    if (!dateStr) return '-'
+    return new Date(dateStr).toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
     })
   }
 
@@ -97,18 +221,20 @@ export default function CoaPage() {
                     <th className="py-4 px-6 font-bold text-gray-600 text-sm uppercase tracking-wider">Account Code</th>
                     <th className="py-4 px-6 font-bold text-gray-600 text-sm uppercase tracking-wider">Account Name</th>
                     <th className="py-4 px-6 font-bold text-gray-600 text-sm uppercase tracking-wider">Category</th>
+                    <th className="py-4 px-6 font-bold text-gray-600 text-sm uppercase tracking-wider text-right">Total Nominal</th>
+                    <th className="py-4 px-6 font-bold text-gray-600 text-sm uppercase tracking-wider text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {getCoaFn.result?.length === 0 ? (
                     <tr>
-                      <td colSpan={3} className="text-center py-10 text-gray-500 font-medium">
+                      <td colSpan={5} className="text-center py-10 text-gray-500 font-medium">
                         Belum ada data Chart of Accounts.
                       </td>
                     </tr>
                   ) : (
                     getCoaFn.result?.map((coa, idx) => (
-                      <tr key={idx} className="hover:bg-indigo-50/30 transition-colors group">
+                      <tr key={coa._id || idx} className="hover:bg-indigo-50/30 transition-colors group">
                         <td className="py-4 px-6">
                           <span className="font-semibold text-gray-900 group-hover:text-indigo-700 transition-colors">{coa.accountCode}</span>
                         </td>
@@ -119,6 +245,26 @@ export default function CoaPage() {
                           <span className={`px-3 py-1 text-xs font-bold rounded-full border shadow-sm ${categoryColors[coa.category] || 'bg-gray-100 text-gray-700'}`}>
                             {coa.category}
                           </span>
+                        </td>
+                        <td className="py-4 px-6 text-right">
+                          <span className="font-bold text-gray-900 tabular-nums">
+                            {formatRupiah(coa.totalAmount ?? 0)}
+                          </span>
+                        </td>
+                        <td className="py-4 px-6 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openAssignCashflowModal(coa)}
+                            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-all shadow-sm active:scale-95"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+                            </svg>
+                            Pilih Cashflow
+                            <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-white/80 text-indigo-800 border border-indigo-200/80">
+                              {coa.cashflowCount ?? 0}
+                            </span>
+                          </button>
                         </td>
                       </tr>
                     ))
@@ -196,6 +342,191 @@ export default function CoaPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {cashflowModalOpen && selectedCoa && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => !savingCashflows && setCashflowModalOpen(false)}></div>
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col relative z-10 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div className="bg-gradient-to-r from-indigo-600 to-blue-600 p-6 shrink-0">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-xl font-bold text-white">Pilih Entity Cashflow</h3>
+                  <p className="text-indigo-100 text-sm mt-1">
+                    COA: <span className="font-bold text-white">{selectedCoa.accountCode} - {selectedCoa.accountName}</span> ({selectedCoa.category})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingCashflows}
+                  onClick={() => setCashflowModalOpen(false)}
+                  className="text-white/80 hover:text-white p-1 rounded-lg transition-colors"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 border-b border-gray-100 bg-gray-50/70 flex flex-col gap-3 shrink-0">
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  value={cashflowSearch}
+                  onChange={(e) => setCashflowSearch(e.target.value)}
+                  placeholder="Cari referensi, dari/ke, bank, atau nominal..."
+                  className="flex-1 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={toggleSelectAllFiltered}
+                  disabled={loadingCashflows || filteredCashflows.length === 0}
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  {filteredCashflows.length > 0 && filteredCashflows.every((cf) => selectedCashflowIds.includes(cf._id))
+                    ? 'Batal Pilih Semua'
+                    : 'Pilih Semua (Terfilter)'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { key: 'all', label: 'Semua' },
+                  { key: 'selected', label: `Dipilih (${selectedCashflowIds.length})` },
+                  { key: 'unassigned', label: 'Belum Ada COA' },
+                  { key: 'in', label: 'Masuk (In)' },
+                  { key: 'out', label: 'Keluar (Out)' },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setCashflowFilter(tab.key as any)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                      cashflowFilter === tab.key
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4">
+              {loadingCashflows ? (
+                <div className="flex justify-center items-center py-16">
+                  <span className="loading loading-spinner loading-lg text-indigo-600"></span>
+                </div>
+              ) : filteredCashflows.length === 0 ? (
+                <div className="text-center py-16 text-gray-500 text-sm font-medium">
+                  Tidak ada entity cashflow yang sesuai.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {filteredCashflows.map((cf) => {
+                    const isChecked = selectedCashflowIds.includes(cf._id)
+                    const assignedToOther = cf.coaId && cf.coaId !== selectedCoa._id
+                    const typeBadge =
+                      cf.type === 'in'
+                        ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                        : cf.type === 'out'
+                        ? 'bg-rose-100 text-rose-700 border-rose-200'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+
+                    return (
+                      <label
+                        key={cf._id}
+                        className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                          isChecked
+                            ? 'bg-indigo-50/70 border-indigo-300 shadow-sm'
+                            : 'bg-white border-gray-200 hover:bg-gray-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleCashflowSelection(cf._id)}
+                          className="mt-1 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`px-2 py-0.5 text-[11px] font-bold uppercase rounded-full border ${typeBadge}`}>
+                                {cf.type}
+                              </span>
+                              <span className="text-xs font-semibold text-gray-500">
+                                {formatDate(cf.date)}{cf.time ? ` • ${cf.time}` : ''}
+                              </span>
+                              <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md">
+                                {cf.accountType === 'Bank' ? (cf.bankName || 'Bank') : 'Cash'}
+                              </span>
+                            </div>
+                            <span className={`text-sm font-bold ${cf.type === 'in' ? 'text-emerald-700' : cf.type === 'out' ? 'text-rose-700' : 'text-gray-800'}`}>
+                              {formatRupiah(cf.amount)}
+                            </span>
+                          </div>
+
+                          <div className="mt-1.5 text-sm font-semibold text-gray-800 truncate">
+                            {cf.reference || '-'}
+                          </div>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
+                            {(cf.from || cf.to) && (
+                              <span>
+                                {cf.from || '-'} → {cf.to || '-'}
+                              </span>
+                            )}
+                            {assignedToOther && cf.coa && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 font-medium">
+                                Saat ini: {cf.coa.accountCode} - {cf.coa.accountName}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 border-t border-gray-100 bg-gray-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-sm">
+                <span className="font-semibold text-gray-600">
+                  {selectedCashflowIds.length} cashflow dipilih
+                </span>
+                <span className="hidden sm:inline text-gray-300">•</span>
+                <span className="font-bold text-indigo-700">
+                  Total: {formatRupiah(
+                    cashflows
+                      .filter((cf) => selectedCashflowIds.includes(cf._id))
+                      .reduce((sum, cf) => sum + (Number(cf.amount) || 0), 0)
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={savingCashflows}
+                  onClick={() => setCashflowModalOpen(false)}
+                  className="px-5 py-2.5 rounded-xl font-bold text-gray-600 bg-gray-200/80 hover:bg-gray-200 transition-colors disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={savingCashflows || loadingCashflows}
+                  onClick={saveCashflowAssignment}
+                  className="px-5 py-2.5 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md hover:shadow-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {savingCashflows ? 'Menyimpan...' : 'Simpan'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
