@@ -3,15 +3,15 @@ import mongoose from 'mongoose';
 const coaSchema = new mongoose.Schema({
   accountCode: { type: String, required: true },
   accountName: { type: String, required: true },
-  category: { 
-    type: String, 
+  category: {
+    type: String,
     required: true,
-    enum: ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense']
+    enum: ['Income', 'Expense']
   },
-  companyId: { 
-    type: mongoose.Schema.Types.ObjectId, 
+  companyId: {
+    type: mongoose.Schema.Types.ObjectId,
     ref: 'Companie',
-    required: true 
+    required: true
   },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
