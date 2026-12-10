@@ -287,7 +287,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               {/*<SidebarItem href="/finance/svc-receivable">Service Receivable</SidebarItem>*/}
               <SidebarItem href="/finance/bank-accounts">Bank Accounts</SidebarItem>
               <SidebarItem href="/finance/bank-report">Bank Report</SidebarItem>
-              <SidebarItem href="/finance/inv-logs">Inventory Logs</SidebarItem>
               <li>
                 <details>
                   <summary>Voucher</summary>

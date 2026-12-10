@@ -10,6 +10,7 @@ export default function CoaPage() {
   const masterAccountId = useAuth((state) => state.masterAccountId)
   const hasHydrated = useAuth((s) => s._hasHydrated)
   const [openModal, setOpenModal] = useState(false)
+  const [editingCoa, setEditingCoa] = useState<any>(null)
 
   const [accountCode, setAccountCode] = useState("")
   const [accountName, setAccountName] = useState("")
@@ -37,14 +38,56 @@ export default function CoaPage() {
     onError: (m) => alert(m)
   })
 
+  const editCoaFn = useFetch<any, any>({
+    url: '/api/web/finance/accounting/coa',
+    method: 'PUT',
+    onError: (m) => alert(m)
+  })
+
   useEffect(() => {
     if (masterAccountId && hasHydrated) {
       getCoaFn.fn(`/api/web/finance/accounting/coa?id=${masterAccountId}`, null, (res: any) => { })
     }
   }, [masterAccountId, hasHydrated])
 
+  function openCreateModal() {
+    setEditingCoa(null)
+    setAccountCode("")
+    setAccountName("")
+    setCategory("Asset")
+    setOpenModal(true)
+  }
+
+  function openEditModal(coa: any) {
+    setEditingCoa(coa)
+    setAccountCode(coa.accountCode || "")
+    setAccountName(coa.accountName || "")
+    setCategory(coa.category || "Asset")
+    setOpenModal(true)
+  }
+
   function submitCoa(e: React.FormEvent) {
     e.preventDefault()
+    if (editingCoa) {
+      const payload = JSON.stringify({
+        id: masterAccountId,
+        coaId: editingCoa._id,
+        accountCode: accountCode,
+        accountName: accountName,
+        category: category
+      })
+
+      editCoaFn.fn('', payload, (res: any) => {
+        setOpenModal(false)
+        setEditingCoa(null)
+        getCoaFn.reset(res)
+        setAccountCode("")
+        setAccountName("")
+        setCategory("Asset")
+      })
+      return
+    }
+
     const payload = JSON.stringify({
       id: masterAccountId,
       accountCode: accountCode,
@@ -149,7 +192,7 @@ export default function CoaPage() {
       } else {
         setCashflowModalOpen(false)
         setSelectedCoa(null)
-        getCoaFn.fn(`/api/web/finance/accounting/coa?id=${masterAccountId}`, null, () => {})
+        getCoaFn.fn(`/api/web/finance/accounting/coa?id=${masterAccountId}`, null, () => { })
       }
     } catch (err: any) {
       alert(err?.message || "Terjadi kesalahan saat menyimpan")
@@ -196,7 +239,7 @@ export default function CoaPage() {
             <h1 className="text-3xl font-extrabold text-white tracking-tight">Chart of Accounts</h1>
           </div>
           <button
-            onClick={() => setOpenModal(true)}
+            onClick={openCreateModal}
             className="flex items-center gap-2 bg-white text-indigo-900 px-5 py-2.5 rounded-full font-bold shadow-[0_8px_15px_rgba(0,0,0,0.1)] hover:shadow-[0_12px_20px_rgba(0,0,0,0.2)] hover:-translate-y-0.5 transition-all active:scale-95"
           >
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
@@ -252,19 +295,31 @@ export default function CoaPage() {
                           </span>
                         </td>
                         <td className="py-4 px-6 text-right">
-                          <button
-                            type="button"
-                            onClick={() => openAssignCashflowModal(coa)}
-                            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-all shadow-sm active:scale-95"
-                          >
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
-                            </svg>
-                            Pilih Cashflow
-                            <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-white/80 text-indigo-800 border border-indigo-200/80">
-                              {coa.cashflowCount ?? 0}
-                            </span>
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(coa)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-500 hover:text-white hover:border-amber-500 transition-all shadow-sm active:scale-95"
+                            >
+                              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+                              </svg>
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openAssignCashflowModal(coa)}
+                              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-all shadow-sm active:scale-95"
+                            >
+                              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+                              </svg>
+                              Pilih Cashflow
+                              <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-white/80 text-indigo-800 border border-indigo-200/80">
+                                {coa.cashflowCount ?? 0}
+                              </span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -281,8 +336,10 @@ export default function CoaPage() {
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setOpenModal(false)}></div>
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md relative z-10 overflow-hidden animate-in fade-in zoom-in duration-200">
             <div className="bg-gradient-to-r from-indigo-600 to-blue-600 p-6">
-              <h3 className="text-xl font-bold text-white">Create New COA</h3>
-              <p className="text-indigo-100 text-sm mt-1">Tambahkan akun buku besar baru</p>
+              <h3 className="text-xl font-bold text-white">{editingCoa ? 'Edit COA' : 'Create New COA'}</h3>
+              <p className="text-indigo-100 text-sm mt-1">
+                {editingCoa ? 'Perbarui data akun buku besar' : 'Tambahkan akun buku besar baru'}
+              </p>
             </div>
 
             <form onSubmit={submitCoa} className="p-6 flex flex-col gap-5">
@@ -317,11 +374,8 @@ export default function CoaPage() {
                   onChange={e => setCategory(e.target.value)}
                   className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all font-medium"
                 >
-                  <option value="Asset">Asset</option>
-                  <option value="Liability">Liability</option>
-                  <option value="Equity">Equity</option>
-                  <option value="Revenue">Revenue</option>
-                  <option value="Expense">Expense</option>
+                  <option value="income">Income</option>
+                  <option value="expense">Expense</option>
                 </select>
               </div>
 
@@ -335,10 +389,14 @@ export default function CoaPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={addCoaFn.loading}
+                  disabled={addCoaFn.loading || editCoaFn.loading}
                   className="px-5 py-2.5 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md hover:shadow-lg transition-all disabled:opacity-70 disabled:cursor-not-allowed"
                 >
-                  {addCoaFn.loading ? 'Saving...' : 'Save Account'}
+                  {(addCoaFn.loading || editCoaFn.loading)
+                    ? 'Saving...'
+                    : editingCoa
+                      ? 'Update Account'
+                      : 'Save Account'}
                 </button>
               </div>
             </form>
@@ -404,11 +462,10 @@ export default function CoaPage() {
                     key={tab.key}
                     type="button"
                     onClick={() => setCashflowFilter(tab.key as any)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                      cashflowFilter === tab.key
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-                    }`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${cashflowFilter === tab.key
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+                      }`}
                   >
                     {tab.label}
                   </button>
@@ -434,17 +491,16 @@ export default function CoaPage() {
                       cf.type === 'in'
                         ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
                         : cf.type === 'out'
-                        ? 'bg-rose-100 text-rose-700 border-rose-200'
-                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                          ? 'bg-rose-100 text-rose-700 border-rose-200'
+                          : 'bg-slate-100 text-slate-700 border-slate-200'
 
                     return (
                       <label
                         key={cf._id}
-                        className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                          isChecked
-                            ? 'bg-indigo-50/70 border-indigo-300 shadow-sm'
-                            : 'bg-white border-gray-200 hover:bg-gray-50'
-                        }`}
+                        className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${isChecked
+                          ? 'bg-indigo-50/70 border-indigo-300 shadow-sm'
+                          : 'bg-white border-gray-200 hover:bg-gray-50'
+                          }`}
                       >
                         <input
                           type="checkbox"

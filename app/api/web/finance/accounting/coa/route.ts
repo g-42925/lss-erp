@@ -160,3 +160,77 @@ export async function POST(request: NextRequest) {
     });
   }
 }
+
+export async function PUT(request: NextRequest) {
+  try {
+    await connectToDatabase();
+    const data = await request.json();
+    const { id: masterAccountId, coaId, accountCode, accountName, category } = data;
+
+    if (!masterAccountId || !coaId || !accountCode || !accountName || !category) {
+      return NextResponse.json({
+        noResult: true,
+        message: "Missing required fields",
+        result: null,
+        error: true,
+      });
+    }
+
+    const company = await Companie.findOne({ masterAccountId });
+    if (!company) {
+      return NextResponse.json({
+        noResult: true,
+        message: "Company not found",
+        result: null,
+        error: true,
+      });
+    }
+
+    const existingCoa = await Coa.findOne({ _id: coaId, companyId: company._id });
+    if (!existingCoa) {
+      return NextResponse.json({
+        noResult: true,
+        message: "COA not found",
+        result: null,
+        error: true,
+      });
+    }
+
+    const duplicate = await Coa.findOne({
+      companyId: company._id,
+      accountCode,
+      _id: { $ne: coaId },
+    });
+    if (duplicate) {
+      return NextResponse.json({
+        noResult: true,
+        message: `Account Code ${accountCode} already exists`,
+        result: null,
+        error: true,
+      });
+    }
+
+    existingCoa.accountCode = accountCode;
+    existingCoa.accountName = accountName;
+    existingCoa.category = category;
+    existingCoa.updatedAt = new Date();
+    await existingCoa.save();
+
+    const coas = await getCoasWithCashflowCount(company._id);
+
+    return NextResponse.json({
+      noResult: false,
+      message: "COA updated successfully",
+      result: coas,
+      error: false,
+    });
+  } catch (e: any) {
+    console.error("PUT COA Error:", e);
+    return NextResponse.json({
+      noResult: true,
+      message: e.message || "Something went wrong",
+      result: null,
+      error: true,
+    });
+  }
+}
