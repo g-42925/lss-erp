@@ -276,14 +276,43 @@ export default function VoucherCashPage() {
   }, [masterAccountId, activeTab]);
 
   // ──────────────────────────────────────────────
-  // Modal
+  // Voucher number / Modal
   // ──────────────────────────────────────────────
 
+  const generateVoucherCashNumber = useCallback(
+    (dateStr: string, type: "in" | "out") => {
+      const date = dateStr || todayStr();
+      if (!/^\d{4}-\d{2}-\d{2}/.test(date)) return "";
+
+      const month = date.slice(5, 7);
+      const year = date.slice(2, 4);
+
+      const count =
+        vouchers.filter((voucher) => {
+          return (
+            voucher.date?.slice(0, 7) === date.slice(0, 7) &&
+            voucher.type === type
+          );
+        }).length + 1;
+
+      const sequence = count.toString().padStart(2, "0");
+      const prefix = type === "in" ? "KM-KAS" : "KK-KAS";
+
+      return `${prefix}/${month}/${year}/${sequence}`;
+    },
+    [vouchers]
+  );
+
   const openCreate = async () => {
+    const initialDate = todayStr();
+    const initialVoucherNumber = masterAccountId
+      ? generateVoucherCashNumber(initialDate, activeTab) || "Memuat..."
+      : "[No Master Account ID]";
+
     setForm({
-      voucherNumber: "Memuat...",
+      voucherNumber: initialVoucherNumber,
       contactName: "",
-      date: todayStr(),
+      date: initialDate,
       items: [],
       signatures: emptySignatures(),
     });
@@ -293,24 +322,21 @@ export default function VoucherCashPage() {
     setModalMode("create");
 
     await fetchRefs();
+  };
 
-    try {
-      if (masterAccountId) {
-        const response = await fetch(
-          `/api/web/voucher-cash?id=${masterAccountId}&type=${activeTab}&mode=generate-number`
-        );
-        const data = await response.json();
-        if (!data.error && data.result?.voucherNumber) {
-          setForm(f => ({ ...f, voucherNumber: data.result.voucherNumber }));
-        } else {
-          setForm(f => ({ ...f, voucherNumber: data.message || "[Gagal get number]" }));
-        }
-      } else {
-        setForm(f => ({ ...f, voucherNumber: "[No Master Account ID]" }));
+  const handleDateChange = (date: string) => {
+    setForm((current) => {
+      if (modalMode !== "create") {
+        return { ...current, date };
       }
-    } catch (e: any) {
-      setForm(f => ({ ...f, voucherNumber: e?.message || "[Catch Error]" }));
-    }
+
+      return {
+        ...current,
+        date,
+        voucherNumber:
+          generateVoucherCashNumber(date, activeTab) || current.voucherNumber,
+      };
+    });
   };
 
   const openEdit = async (voucher: VoucherCash) => {
@@ -1110,13 +1136,7 @@ export default function VoucherCashPage() {
                         className="input input-bordered w-full"
                         value={form.date}
                         onChange={(event) =>
-                          setForm(
-                            (current) => ({
-                              ...current,
-                              date: event.target
-                                .value,
-                            })
-                          )
+                          handleDateChange(event.target.value)
                         }
                       />
                     </div>

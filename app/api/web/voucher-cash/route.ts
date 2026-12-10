@@ -9,6 +9,44 @@ import Purchase from "@/models/Purchase";
 import Log from "@/models/Log";
 import mongoose from "mongoose";
 
+// ─── Helper: generate monthly voucher cash number ────────────────────────────
+async function generateMonthlyVoucherNumber(
+  companyId: mongoose.Types.ObjectId,
+  type: string | null,
+  dateStr?: string | null,
+  session?: mongoose.ClientSession
+) {
+  let yearNum: number;
+  let monthNum: number;
+
+  if (dateStr && /^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+    yearNum = Number(dateStr.slice(0, 4));
+    monthNum = Number(dateStr.slice(5, 7));
+  } else {
+    const now = new Date();
+    yearNum = now.getFullYear();
+    monthNum = now.getMonth() + 1;
+  }
+
+  const startOfMonth = new Date(Date.UTC(yearNum, monthNum - 1, 1, 0, 0, 0, 0));
+  const endOfMonth = new Date(Date.UTC(yearNum, monthNum, 1, 0, 0, 0, 0));
+
+  const query = VoucherCash.countDocuments({
+    companyId,
+    type,
+    date: { $gte: startOfMonth, $lt: endOfMonth },
+  });
+  if (session) query.session(session);
+  const count = await query;
+
+  const month = String(monthNum).padStart(2, "0");
+  const year = String(yearNum).slice(-2);
+  const seq = String(count + 1).padStart(2, "0");
+  const prefix = type === "in" ? "KM-KAS" : "KK-KAS";
+
+  return `${prefix}/${month}/${year}/${seq}`;
+}
+
 // ─── GET: list vouchers or available refs ─────────────────────────────────────
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
@@ -22,16 +60,13 @@ export async function GET(request: NextRequest) {
     if (!company) return NextResponse.json({ noResult: true, message: "Company not found", result: null, error: true });
 
     if (mode === "generate-number") {
-      const dateObj = new Date();
-      const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const year = String(dateObj.getFullYear()).slice(-2);
-      
-      const count = await VoucherCash.countDocuments({ companyId: company._id, type });
-      const seq = String(count + 1).padStart(2, '0');
-      
-      const prefix = type === 'in' ? 'KM-KAS' : 'KK-KAS';
-      const generatedVoucherNumber = `${prefix}/${month}/${year}/${seq}`;
-      
+      const dateParam = url.searchParams.get("date");
+      const generatedVoucherNumber = await generateMonthlyVoucherNumber(
+        company._id,
+        type,
+        dateParam
+      );
+
       return NextResponse.json({ noResult: false, result: { voucherNumber: generatedVoucherNumber }, error: false });
     }
 
@@ -169,16 +204,15 @@ export async function POST(request: NextRequest) {
 
     try {
       const dateObj = new Date(date);
-      const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const year = String(dateObj.getFullYear()).slice(-2);
-      
+
       let finalVoucherNumber = voucherNumber;
       if (!finalVoucherNumber || finalVoucherNumber === "[Otomatis]") {
-        const count = await VoucherCash.countDocuments({ companyId: company._id, type }).session(session);
-        const seq = String(count + 1).padStart(2, '0');
-        
-        const prefix = type === 'in' ? 'KM-KAS' : 'KK-KAS';
-        finalVoucherNumber = `${prefix}/${month}/${year}/${seq}`;
+        finalVoucherNumber = await generateMonthlyVoucherNumber(
+          company._id,
+          type,
+          typeof date === "string" ? date : null,
+          session
+        );
       }
 
       const dup = await VoucherCash.findOne({ companyId: company._id, voucherNumber: finalVoucherNumber }).session(session);
