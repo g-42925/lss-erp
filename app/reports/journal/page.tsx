@@ -718,7 +718,7 @@ export default function GeneralJournalReportPage() {
 								<tr>
 									<th className="p-3.5 whitespace-nowrap w-[120px]">Tanggal</th>
 									<th className="p-3.5 whitespace-nowrap w-[180px]">No. Jurnal</th>
-									<th className="p-3.5 whitespace-nowrap w-[240px]">COA</th>
+									<th className="p-3.5 whitespace-nowrap w-[240px]">AKUN</th>
 									<th className="p-3.5 whitespace-nowrap w-[280px]">Sumber Dana</th>
 									<th className="p-3.5">Keterangan</th>
 									<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Debit (Rp)</th>
@@ -790,15 +790,8 @@ export default function GeneralJournalReportPage() {
 												{entry.coa ? (
 													<div className="flex flex-col items-start gap-1">
 														<span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
-															<span className="font-mono font-bold">{entry.coa.accountCode}</span>
-															<span>-</span>
 															<span>{entry.coa.accountName}</span>
 														</span>
-														{entry.coa.category && (
-															<span className="inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-																{entry.coa.category}
-															</span>
-														)}
 													</div>
 												) : (
 													<span className="inline-block text-[11px] font-medium text-slate-400">
@@ -812,6 +805,13 @@ export default function GeneralJournalReportPage() {
 													<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
 														DR
 													</span>
+													{entry.coa ? (
+														<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+															{entry.coa.accountCode}
+														</span>
+													) : (
+														<></>
+													)}
 													<span>{entry.debitLine.accountName}</span>
 												</div>
 												{/* Credit Line (Indented) */}
@@ -819,6 +819,13 @@ export default function GeneralJournalReportPage() {
 													<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
 														CR
 													</span>
+													{entry.coa ? (
+														<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+															{entry.coa.accountCode}
+														</span>
+													) : (
+														<></>
+													)}
 													<span>{entry.creditLine.accountName}</span>
 												</div>
 											</td>
