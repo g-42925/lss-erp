@@ -477,11 +477,18 @@ export async function GET(request: NextRequest) {
 
 		const cashVoucherIds = new Set<string>();
 		const bankVoucherIds = new Set<string>();
+		const invoiceCoaIds = new Set<string>();
 
-		// Collect voucher IDs according to their actual field.
+		// Collect voucher IDs and COA IDs according to their actual field.
 		for (const invoice of invoices) {
 			for (const payment of invoice.paymentHistory || []) {
-				if (payment.reverted || payment.voucherNumber) continue;
+				if (payment.reverted) continue;
+
+				if (payment.coaId) {
+					invoiceCoaIds.add(payment.coaId.toString());
+				}
+
+				if (payment.voucherNumber) continue;
 
 				if (mode === "cash" && payment.voucherId) {
 					cashVoucherIds.add(payment.voucherId.toString());
@@ -498,6 +505,7 @@ export async function GET(request: NextRequest) {
 			serviceOrders,
 			cashVouchers,
 			bankVouchers,
+			invoiceCoas,
 		] = await Promise.all([
 			Order.find({
 				salesOrderNumber: { $in: salesOrderNumbers },
@@ -520,6 +528,14 @@ export async function GET(request: NextRequest) {
 					_id: { $in: [...bankVoucherIds] },
 				})
 					.select("voucherNumber sequence")
+					.lean()
+				: [],
+
+			invoiceCoaIds.size
+				? Coa.find({
+					_id: { $in: [...invoiceCoaIds] },
+				})
+					.select("accountCode accountName category")
 					.lean()
 				: [],
 		]);
@@ -570,6 +586,18 @@ export async function GET(request: NextRequest) {
 			bankVouchers.map((voucher) => [
 				voucher._id.toString(),
 				voucher,
+			]),
+		);
+
+		const invoiceCoaMap = new Map(
+			invoiceCoas.map((coa: any) => [
+				coa._id.toString(),
+				{
+					_id: coa._id.toString(),
+					accountCode: coa.accountCode,
+					accountName: coa.accountName,
+					category: coa.category,
+				},
 			]),
 		);
 
@@ -645,6 +673,9 @@ export async function GET(request: NextRequest) {
 
 				const fetchedSequence = voucher?.sequence;
 
+				const coaIdStr = payment.coaId ? payment.coaId.toString() : null;
+				const coaObj = coaIdStr ? invoiceCoaMap.get(coaIdStr) ?? null : null;
+
 				allTransactions.push({
 					_id: new mongoose.Types.ObjectId().toString(),
 					date: paymentDate,
@@ -665,6 +696,9 @@ export async function GET(request: NextRequest) {
 					bankVoucherId,
 					bankVoucherNumber:
 						bankVoucherMap.get(bankVoucherId || "")?.voucherNumber ?? null,
+
+					coaId: coaIdStr,
+					coa: coaObj,
 				});
 			}
 		}

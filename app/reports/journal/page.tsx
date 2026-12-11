@@ -718,7 +718,7 @@ export default function GeneralJournalReportPage() {
 								<tr>
 									<th className="p-3.5 whitespace-nowrap w-[120px]">Tanggal</th>
 									<th className="p-3.5 whitespace-nowrap w-[180px]">No. Jurnal</th>
-									<th className="p-3.5 whitespace-nowrap w-[280px]">Akun</th>
+									<th className="p-3.5 whitespace-nowrap w-[240px]">COA</th>
 									<th className="p-3.5 whitespace-nowrap w-[280px]">Sumber Dana</th>
 									<th className="p-3.5">Keterangan</th>
 									<th className="p-3.5 whitespace-nowrap text-right w-[160px]">Debit (Rp)</th>
@@ -728,13 +728,13 @@ export default function GeneralJournalReportPage() {
 							<tbody className="divide-y divide-slate-200">
 								{loading ? (
 									<tr>
-										<td colSpan={6} className="p-8 text-center text-slate-400 font-medium">
+										<td colSpan={7} className="p-8 text-center text-slate-400 font-medium">
 											Memuat data jurnal umum...
 										</td>
 									</tr>
 								) : displayedJournalEntries.length === 0 ? (
 									<tr>
-										<td colSpan={6} className="p-8 text-center text-slate-400">
+										<td colSpan={7} className="p-8 text-center text-slate-400">
 											Belum ada entri jurnal pada periode ini.
 										</td>
 									</tr>
@@ -786,18 +786,22 @@ export default function GeneralJournalReportPage() {
 													{entry.source}
 												</span>
 											</td>
-											<td className="p-6 whitespace-nowrap">
+											<td className="p-3.5">
 												{entry.coa ? (
-													<>
-														<span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+													<div className="flex flex-col items-start gap-1">
+														<span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+															<span className="font-mono font-bold">{entry.coa.accountCode}</span>
+															<span>-</span>
 															<span>{entry.coa.accountName}</span>
 														</span>
-														<span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
-															<span>{entry.coa.category}</span>
-														</span>
-													</>
+														{entry.coa.category && (
+															<span className="inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+																{entry.coa.category}
+															</span>
+														)}
+													</div>
 												) : (
-													<span className="inline-block text-[10px] font-medium text-slate-400">
+													<span className="inline-block text-[11px] font-medium text-slate-400">
 														-
 													</span>
 												)}
@@ -808,18 +812,12 @@ export default function GeneralJournalReportPage() {
 													<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
 														DR
 													</span>
-													<span className="text-[11px] font-mono text-slate-400">
-														{entry.debitLine.accountCode}
-													</span>
 													<span>{entry.debitLine.accountName}</span>
 												</div>
 												{/* Credit Line (Indented) */}
 												<div className="flex items-center gap-2 font-semibold text-slate-700 pl-7 mt-1.5">
 													<span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
 														CR
-													</span>
-													<span className="text-[11px] font-mono text-slate-400">
-														{entry.creditLine.accountCode}
 													</span>
 													<span>{entry.creditLine.accountName}</span>
 												</div>
@@ -848,7 +846,7 @@ export default function GeneralJournalReportPage() {
 							{!loading && displayedJournalEntries.length > 0 && (
 								<tfoot className="bg-slate-50 border-t-2 border-slate-200 font-bold text-xs">
 									<tr>
-										<td colSpan={4} className="p-3.5 text-right uppercase tracking-wider text-slate-600">
+										<td colSpan={5} className="p-3.5 text-right uppercase tracking-wider text-slate-600">
 											Total General Journal
 										</td>
 										<td className="p-3.5 text-right font-mono text-emerald-700 whitespace-nowrap">
