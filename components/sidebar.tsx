@@ -206,6 +206,8 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             </ParentMenu>
 
             {/* Product */}
+            {
+              /*
             <ParentMenu
               label="Product"
               links={["/products/catalog", "/products/add/good", "/products/packaging", "/products/list"]}
@@ -214,7 +216,10 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               <SidebarItem href="/products/add/good">New</SidebarItem>
               <SidebarItem href="/products/packaging">UoM</SidebarItem>
               <SidebarItem href="/products/list">List</SidebarItem>
-            </ParentMenu>
+            </ParentMenu>              
+              */
+            }
+
 
             {/* Warehouse */}
             <ParentMenu
@@ -255,9 +260,10 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             {/* Sales */}
             <ParentMenu
               label="Sales"
-              links={["/sales/items", "/sales/goods-quotation", "/sales/order", "/sales/svc-order", "/sales/refund", "/sales/p-invoice", "/sales/svc-invoice", "/sales/quotation"]}
+              links={["/sales/items", "/sales/goods-quotation", "/sales/order", "/sales/svc-order", "/sales/refund", "/sales/p-invoice", "/sales/svc-invoice", "/sales/quotation", "/sales/service"]}
             >
               <SidebarItem href="/sales/items">Items</SidebarItem>
+              <SidebarItem href="/sales/service">Service</SidebarItem>
               <SidebarItem href="/sales/goods-quotation">Quotation Barang</SidebarItem>
               <SidebarItem href="/sales/order">Order</SidebarItem>
               <SidebarItem href="/sales/svc-order">Service Order</SidebarItem>

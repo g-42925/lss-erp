@@ -1287,7 +1287,7 @@ export default function CashflowReportPage() {
 												</div>
 											)}
 										</div>
-										{modalData.accountType === 'bank' && (
+										{editData.accountType === 'bank' && (
 											<div className="grid grid-cols-1 md:grid-cols-2 gap-3">
 												<div>
 													<label className="label">Destination Account Number</label>
@@ -1295,7 +1295,7 @@ export default function CashflowReportPage() {
 														type="text"
 														className="input input-bordered w-full"
 														value={editData.nonCashDstAccountNumber}
-														onChange={(e) => setModalData(prev => ({
+														onChange={(e) => setEditData(prev => ({
 															...prev,
 															nonCashDstAccountNumber: e.target.value
 														}))}
@@ -1309,7 +1309,7 @@ export default function CashflowReportPage() {
 														type="text"
 														className="input input-bordered w-full"
 														value={editData.nonCashDstDescription}
-														onChange={(e) => setModalData(prev => ({
+														onChange={(e) => setEditData(prev => ({
 															...prev,
 															nonCashDstDescription: e.target.value
 														}))}
@@ -1353,7 +1353,7 @@ export default function CashflowReportPage() {
 													placeholder="HH:mm"
 													maxLength={5}
 													required
-													value={modalData.time}
+													value={editData.time}
 													onChange={(e) => {
 														const value = e.target.value.replace(/\D/g, "").slice(0, 4)
 
@@ -1361,7 +1361,7 @@ export default function CashflowReportPage() {
 															? `${value.slice(0, 2)}:${value.slice(2)}`
 															: value
 
-														setModalData({ ...modalData, time: formatted })
+														setEditData({ ...editData, time: formatted })
 													}}
 													pattern="^([01]\d|2[0-3]):[0-5]\d$"
 													className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"

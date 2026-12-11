@@ -18,6 +18,7 @@ import { AddCircleHalfDotIcon } from '@hugeicons/core-free-icons';
 import { ArrowLeftRightIcon } from '@hugeicons/core-free-icons';
 import { PercentCircleIcon } from '@hugeicons/core-free-icons';
 import { NumericFormat } from "react-number-format";
+import { buildDirectServiceOrderPayload } from "./orderPayload"
 
 
 export default function XOrder() {
@@ -64,9 +65,8 @@ function XOrderContent() {
   const applyTaxSelectedRef = useRef<any[]>([])
   const [localOrders, setLocalOrders] = useState<any[]>([])
   const [payTerm, setPayTerm] = useState<string>(new Date().toISOString().split('T')[0])
-  const [debt, setDebt] = useState<string>('no')
-  const [hidden, setHidden] = useState<boolean>(false)
   const [statusFilter, setStatusFilter] = useState<'active' | 'closed' | 'all'>('active')
+  const [productFilter, setProductFilter] = useState<string>('all')
   const [closeTargetOrder, setCloseTargetOrder] = useState<any>(null)
   const [vendorPriceOrder, setVendorPriceOrder] = useState<any>(null)
   const [vendorPriceValue, setVendorPriceValue] = useState<string>('')
@@ -97,16 +97,9 @@ function XOrderContent() {
       productId: "",
       price: 0,
       contractType: "Full",
-      frequency: "Month",
-      qty: 1,
       range: 1,
-      debt: "no",
       payTerm: payTerm,
       dueDate: 0,
-      paymentMethod: "Cash",
-      payAmount: 0,
-      periodStart: new Date().toISOString().split("T")[0],
-      periodEnd: new Date().toISOString().split("T")[0],
       handledBy: "internal",
       vendorId: "",
     }
@@ -117,57 +110,10 @@ function XOrderContent() {
   const watchEditCustomerId = editOrderForm.watch("customerId")
 
   const watchContractType = directOrderForm.watch("contractType")
-  const watchFrequency = directOrderForm.watch("frequency")
-  const watchRange = directOrderForm.watch("range")
-  const watchDebt = directOrderForm.watch("debt")
-  const watchPrice = directOrderForm.watch("price")
 
-  const isOneTimeMultiMonth = watchContractType === "One Time" && watchFrequency === "Month" && Number(watchRange) > 1
-  const isOneTimeOnce = watchContractType === "One Time" && watchFrequency === "Once"
-  const isOneTimeOnceDebtNo = watchContractType === "One Time" && watchFrequency === "Once" && watchDebt === "no"
-  const isOneTimeMonthOneRangeDebt = watchContractType === "One Time" && watchFrequency === "Month" && Number(watchRange) === 1 && watchDebt === "no"
+  const isOneTime = watchContractType === "One Time"
 
   const router = useRouter()
-
-  useEffect(() => {
-    if (isOneTimeOnce) {
-      directOrderForm.setValue("qty", 1)
-      directOrderForm.setValue("range", 1)
-    }
-  }, [isOneTimeOnce, directOrderForm])
-
-  const watchPeriodStart = directOrderForm.watch("periodStart");
-  const watchPeriodEnd = directOrderForm.watch("periodEnd");
-  const watchEditPeriodStart = editOrderForm.watch("periodStart");
-  const watchEditPeriodEnd = editOrderForm.watch("periodEnd");
-
-  useEffect(() => {
-    if (watchPeriodStart && watchPeriodEnd) {
-      const start = new Date(watchPeriodStart);
-      const end = new Date(watchPeriodEnd);
-      let months = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()) + 1;
-      if (months < 1) months = 1;
-      directOrderForm.setValue("range", months);
-    }
-  }, [watchPeriodStart, watchPeriodEnd, directOrderForm]);
-
-  useEffect(() => {
-    if (watchEditPeriodStart && watchEditPeriodEnd) {
-      const start = new Date(watchEditPeriodStart);
-      const end = new Date(watchEditPeriodEnd);
-      let months = (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()) + 1;
-      if (months < 1) months = 1;
-      editOrderForm.setValue("range", months);
-    }
-  }, [watchEditPeriodStart, watchEditPeriodEnd, editOrderForm]);
-
-
-
-  useEffect(() => {
-    if (isOneTimeMonthOneRangeDebt || isOneTimeOnceDebtNo) {
-      directOrderForm.setValue("payAmount", watchPrice)
-    }
-  }, [isOneTimeMonthOneRangeDebt, isOneTimeOnceDebtNo, watchPrice, directOrderForm])
 
   const bankAccounts = useFetch<any[], any>({
     url: '',
@@ -399,6 +345,8 @@ function XOrderContent() {
       })
     })
 
+    const payload = buildDirectServiceOrderPayload(data, payTerm)
+
     const formData = new FormData()
 
     formData.append("taxes", JSON.stringify(taxes))
@@ -407,8 +355,8 @@ function XOrderContent() {
 
     if (directContract) formData.append("contract", directContract as any)
 
-    Object.keys(data).forEach((key) => {
-      formData.append(key, data[key])
+    Object.entries(payload).forEach(([key, value]) => {
+      formData.append(key, value as any)
     })
 
 
@@ -703,8 +651,6 @@ function XOrderContent() {
             const qTaxes = q.cart?.[0]?.taxes || []
             const ppnSelection = qTaxes.map((t: any) => `${t.taxName}|${t.taxValue}`)
 
-            if (q.contractType === "One Time") setHidden(true)
-
             setQProduct(q.productId?._id || q.productId)
 
             let selectedOpt = { price: 0, frequency: "Month", qty: 1 }
@@ -720,17 +666,10 @@ function XOrderContent() {
               productId: q.productId?._id || q.productId,
               price: selectedOpt.price || q.price || 0,
               contractType: q.contractType || "Full",
-              frequency: selectedOpt.frequency || q.frequency || "Month",
-              qty: selectedOpt.qty || q.qty || 1,
               range: q.range || 1,
-              debt: "no",
               payTerm: payTerm,
               dueDate: 0,
-              paymentMethod: "Cash",
-              payAmount: 0,
               ppn: ppnSelection.length > 0 ? ppnSelection : ["no"],
-              periodStart: "",
-              periodEnd: "",
             })
           }
         })
@@ -776,16 +715,6 @@ function XOrderContent() {
     }
   }, [masterAccountId])
 
-  function onContractChg(value: string) {
-    if (value === "One Time") {
-      directOrderForm.setValue("frequency", "Once")
-      setHidden(true)
-    }
-    else {
-      setHidden(false)
-    }
-  }
-
   function toggleTax(tax: any) {
     if (selectedTaxes.some(t => (t._id || t.id) === (tax._id || tax.id))) {
       setSelectedTaxes(selectedTaxes.filter(t => (t._id || t.id) !== (tax._id || tax.id)))
@@ -813,13 +742,20 @@ function XOrderContent() {
         statusFilter === 'all' ||
         orderStatus === statusFilter;
 
-      return matchSearch && matchStatus;
+      const orderProductId = order.productId && typeof order.productId === 'object'
+        ? order.productId._id
+        : order.productId;
+      const matchProduct =
+        productFilter === 'all' ||
+        String(orderProductId ?? '') === productFilter;
+
+      return matchSearch && matchStatus && matchProduct;
     });
-  }, [localOrders, getServiceOrdersFn.result, searchTerm, statusFilter]);
+  }, [localOrders, getServiceOrdersFn.result, searchTerm, statusFilter, productFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter]);
+  }, [searchTerm, statusFilter, productFilter]);
 
   const paginatedOrders = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
@@ -983,112 +919,33 @@ function XOrderContent() {
               {/* Contract Type */}
               <div className="flex flex-row items-center gap-3">
                 <label className="w-[110px] text-sm font-medium">Service Type</label>
-                <select {...directOrderForm.register("contractType", { onChange: (e) => onContractChg(e.target.value) })} className="select flex-1">
+                <select {...directOrderForm.register("contractType")} className="select flex-1">
                   <option value="Full">Full</option>
                   <option value="Trial">Trial</option>
                   <option value="One Time">One Time</option>
                 </select>
               </div>
 
-              {/* Period Start */}
-              <div className="flex flex-row items-center gap-3">
-                <label className="w-[110px] text-sm font-medium">Period Start</label>
-                <input
-                  {...directOrderForm.register("periodStart")}
-                  type="date"
-                  className="input flex-1"
-                />
-              </div>
-
-              {/* Period End */}
-              <div className="flex flex-row items-center gap-3">
-                <label className="w-[110px] text-sm font-medium">Period End</label>
-                <input
-                  {...directOrderForm.register("periodEnd")}
-                  type="date"
-                  className="input flex-1"
-                />
-              </div>
-
-              {/* Frequency */}
-              <div className="flex flex-row items-center gap-3">
-                <label className="w-[110px] text-sm font-medium">Frequency</label>
-                <select {...directOrderForm.register("frequency")} className="select flex-1">
-                  <option disabled={watchContractType === "One Time"} value="Month">Month</option>
-                  <option disabled={watchContractType !== "One Time"} value="Once">Once</option>
-                </select>
-              </div>
-
-              <div className="flex flex-row items-center gap-3">
-                <label className="w-[110px] text-sm font-medium">Qty</label>
-                <input
-                  {...directOrderForm.register("qty")}
-                  type="number"
-                  placeholder="Quantity"
-                  className="input flex-1"
-                  required
-                  readOnly={isOneTimeOnce}
-                />
-              </div>
-
               <input type="hidden" {...directOrderForm.register("range")} />
 
-              <div className={`flex flex-row items-center gap-3 ${(hidden && !isOneTimeMultiMonth) ? '' : 'hidden'}`}>
-                <label className="w-[110px] text-sm font-medium ">Debt</label>
-                <select {...directOrderForm.register('debt', { onChange: (e) => setDebt(e.target.value) })} className="select flex-1">
-                  <option>
-                    no
-                  </option>
-                  <option>
-                    yes
-                  </option>
-                </select>
-              </div>
+              {isOneTime && (
+                <div className="flex flex-row items-center gap-3">
+                  <label className="w-[110px] text-sm font-medium">Pay term</label>
+                  <label className="input flex-1">
+                    <input {...directOrderForm.register('payTerm')} type="date" placeholder="pay term" />
+                  </label>
+                </div>
+              )}
 
-              <div className={`flex flex-row items-center gap-3 ${(hidden && !isOneTimeMultiMonth) ? '' : 'hidden'}`}>
-                <label className="w-[110px] text-sm font-medium">Pay term</label>
-                <label className="input flex-1">
-                  <input {...directOrderForm.register('payTerm')} type="date" placeholder="pay term" />
-                </label>
-              </div>
-
-              <div className={`flex flex-row items-center gap-3 ${(!hidden || isOneTimeMultiMonth) ? '' : 'hidden'}`}>
-                <label className="w-[110px] text-sm font-medium">Termin</label>
-                <label className="input flex-1">
-                  <input {...directOrderForm.register("dueDate")} type="number" placeholder="termin" />
-                  <span className="badge badge-neutral badge-xs">Date</span>
-                </label>
-              </div>
-
-
-              <div className={`flex flex-row items-center gap-3 ${(hidden && !isOneTimeMultiMonth) ? '' : 'hidden'}`}>
-                <label className="w-[110px] text-sm font-medium">Payment Method</label>
-                <select {...directOrderForm.register('paymentMethod')} className="select flex-1">
-                  <option>
-                    Cash
-                  </option>
-                  {
-                    bankAccounts.result?.map((bank: any) => {
-                      return (
-                        <option value={`transfer to ${bank.bank}`} key={bank._id}>
-                          transfer to {bank.bank} ({bank.accountName})
-                        </option>
-                      )
-                    })
-                  }
-                </select>
-              </div>
-
-              <div className={`flex flex-row items-center gap-3 ${hidden ? '' : 'hidden'}`}>
-                <label className="w-[110px] text-sm font-medium">Pay Amount</label>
-                <input
-                  placeholder="pay amount"
-                  {...directOrderForm.register("payAmount")}
-                  type="number"
-                  className="input flex-1"
-                />
-              </div>
-
+              {!isOneTime && (
+                <div className="flex flex-row items-center gap-3">
+                  <label className="w-[110px] text-sm font-medium">Termin</label>
+                  <label className="input flex-1">
+                    <input {...directOrderForm.register("dueDate")} type="number" placeholder="termin" />
+                    <span className="badge badge-neutral badge-xs">Date</span>
+                  </label>
+                </div>
+              )}
 
               <div className="flex flex-row items-center gap-3">
                 <label className="w-[110px] text-sm font-medium">Contract Doc</label>
@@ -1162,6 +1019,17 @@ function XOrderContent() {
               ))}
             </div>
             <div className="flex flex-row gap-3 ml-auto items-center">
+              <select
+                value={productFilter}
+                onChange={(e) => setProductFilter(e.target.value)}
+                aria-label="Filter by product"
+                className="select select-sm border border-gray-300 w-full sm:w-auto sm:max-w-[200px]"
+              >
+                <option value="all">All Products</option>
+                {products.map((p) => (
+                  <option key={p._id} value={String(p._id)}>{p.productName}</option>
+                ))}
+              </select>
               <input type="search" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="Search" className="toolbar-search" />
               <button onClick={() => setDirectMode(true)} className="bg-black text-white p-3 rounded-full">
                 <HugeiconsIcon
@@ -1611,29 +1479,10 @@ function XOrderContent() {
             </select>
           </div>
 
-          <div className="flex flex-row items-center gap-3">
-            <label className="w-[110px] text-sm font-medium">Period Start</label>
-            <input onClick={(e) => (e.target as HTMLInputElement).showPicker()} {...editOrderForm.register("periodStart")} type="date" className="input flex-1 cursor-pointer" />
-          </div>
-
-          <div className="flex flex-row items-center gap-3">
-            <label className="w-[110px] text-sm font-medium">Period End</label>
-            <input onClick={(e) => (e.target as HTMLInputElement).showPicker()} {...editOrderForm.register("periodEnd")} type="date" className="input flex-1 cursor-pointer" />
-          </div>
-
-          <div className="flex flex-row items-center gap-3">
-            <label className="w-[110px] text-sm font-medium">Frequency</label>
-            <select {...editOrderForm.register("frequency")} className="select flex-1">
-              <option value="Month">Month</option>
-              <option value="Once">Once</option>
-            </select>
-          </div>
-
-          <div className="flex flex-row items-center gap-3">
-            <label className="w-[110px] text-sm font-medium">Qty</label>
-            <input {...editOrderForm.register("qty")} type="number" className="input flex-1" />
-          </div>
-
+          <input type="hidden" {...editOrderForm.register("periodStart")} />
+          <input type="hidden" {...editOrderForm.register("periodEnd")} />
+          <input type="hidden" {...editOrderForm.register("frequency")} />
+          <input type="hidden" {...editOrderForm.register("qty")} />
           <input type="hidden" {...editOrderForm.register("range")} />
 
           <div className="flex flex-row items-center gap-3">

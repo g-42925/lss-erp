@@ -1,0 +1,244 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+"use client"
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import useAuth from "@/store/auth";
+import useFetch from "@/hooks/useFetch";
+
+import { useForm } from "react-hook-form"
+
+
+export default function AddService() {
+  const [file, setFile] = useState<File | null>(null)
+  const [fileName, setFileName] = useState<string>('')
+  const [previewUrl, setPreviewUrl] = useState('')
+  const hasHydrated = useAuth((s) => s._hasHydrated)
+  const masterAccountId = useAuth((state) => state.masterAccountId)
+  const [categories, setCategories] = useState<any[]>([])
+
+  const router = useRouter()
+
+  const productForm = useForm()
+  const newCategoryForm = useForm()
+
+  const getCategoriesFn = useFetch<any[], any>({
+    url: '',
+    method: 'GET',
+    onError: (m) => {
+      alert(m)
+    }
+  })
+
+  const addCategoryFn = useFetch<any, any>({
+    url: '/api/web/categories',
+    method: 'POST',
+    onError: (m) => {
+      alert(m)
+    }
+  })
+
+  const addProductsFn = useFetch<any, FormData>({
+    url: `/api/web/products`,
+    method: 'POST',
+    onError: (m) => {
+      alert(m)
+    }
+  })
+
+  async function setPreview(e: any) {
+    const file = e.target.files[0]
+    setPreviewUrl(URL.createObjectURL(file))
+    setFile(file)
+    setFileName(file.name)
+  }
+
+  async function submitCategory(data: any) {
+    const body = JSON.stringify({
+      ...data,
+      id: masterAccountId,
+    })
+
+    await addCategoryFn.fn('', body, (c) => {
+      const modal = document.getElementById('my_modal_category') as HTMLDialogElement;
+      if (modal) modal.close();
+      setCategories([...categories, c])
+      newCategoryForm.reset()
+      productForm.setValue('category', c.name) // automatically select it
+    })
+  }
+
+  function openCategoryModal() {
+    const modal = document.getElementById('my_modal_category') as HTMLDialogElement;
+    if (modal) modal.showModal();
+  }
+
+  async function handleSubmit(data: any) {
+    const formData = new FormData();
+
+    formData.append("command", "addProduct")
+    formData.append("file", file as any)
+    formData.append("id", masterAccountId)
+
+    Object.keys(data).forEach((key) => {
+      formData.append(key, data[key])
+    })
+
+    addProductsFn.fn(`/api/web/products`, formData, () => {
+      router.push('/sales/service')
+    })
+
+  }
+
+  useEffect(() => {
+    productForm.setValue("productId", `S-${String(Date.now()).slice(-5)}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (hasHydrated) {
+      const url = `/api/web/categories?id=${masterAccountId}`
+      getCategoriesFn.fn(url, JSON.stringify({}), (r) => {
+        setCategories(r)
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [masterAccountId, hasHydrated])
+
+  return (
+    <>
+      <div className="h-full p-3 md:p-6 flex flex-col gap-3 text-black">
+        <span className="page-title">Add new service</span>
+        <div className="bg-white h-full border-t-4 border-blue-900 flex flex-col md:flex-row p-6 gap-6 md:divide-x">
+          <form onSubmit={productForm.handleSubmit(handleSubmit)} className="flex flex-1 flex-col gap-3 p-6">
+            {
+              addProductsFn.error
+                ?
+                <div className="bg-red-900 text-white p-3 rounded-md">
+                  service upload failed
+                </div>
+                :
+                <></>
+            }
+            <div className="flex flex-col md:flex-row gap-3">
+              <fieldset className="fieldset flex-1">
+                <legend className="fieldset-legend">Service name</legend>
+                <input {...productForm.register("productName", { required: true })} type="text" className="input w-full" placeholder="e.g..Installation service" />
+              </fieldset>
+              <fieldset className="fieldset flex-1">
+                <legend className="fieldset-legend">Service Id</legend>
+                <input readOnly {...productForm.register("productId")} type="text" className="input w-full" placeholder="Type here" />
+              </fieldset>
+              <fieldset className="fieldset flex-1">
+                <legend className="fieldset-legend">Category</legend>
+                <div className="flex gap-2 w-full">
+                  <select {...productForm.register("category")} className="select flex-1">
+                    <option disabled selected>Pick a category</option>
+                    {
+                      categories.map((c) => {
+                        return (
+                          <option key={c._id}>{c.name}</option>
+                        )
+                      })
+                    }
+                  </select>
+                  <button type="button" onClick={openCategoryModal} className="btn bg-blue-900 text-white rounded-md px-4">
+                    +
+                  </button>
+                </div>
+              </fieldset>
+            </div>
+            <div className="flex flex-col md:flex-row gap-6">
+              <fieldset className="fieldset flex-1">
+                <legend className="fieldset-legend">Description</legend>
+                <textarea {...productForm.register("description")} className="textarea w-full" placeholder="Service description"></textarea>
+              </fieldset>
+              <div className="flex-1 flex flex-col gap-3">
+                <fieldset className="fieldset flex-1">
+                  <legend className="fieldset-legend">Service Image</legend>
+                  <div className="w-full flex flex-col justify-center items-center h-[80px] border-2 border-dashed border-gray-400 overflow-hidden">
+                    <input onChange={(e) => setPreview(e)} type="file" className="h-full w-full opacity-0" />
+                    {fileName == '' ? <span className="absolute">upload here</span> : <span className="absolute overflow-hidden ellipsis">{fileName}</span>}
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+            <div className="flex flex-col md:flex-row gap-3">
+              <fieldset className="fieldset flex-1">
+                <legend className="fieldset-legend">Selling price (IDR)</legend>
+                <input {...productForm.register("sellingPrice")} type="number" min="0" step="any" className="input w-full tabular-nums" placeholder="0" />
+              </fieldset>
+              <fieldset className="fieldset flex-1">
+                <legend className="fieldset-legend">Applicable tax</legend>
+                <select {...productForm.register("applicableTax")} className="select w-full">
+                  <option>PPN11</option>
+                </select>
+              </fieldset>
+              <fieldset className="fieldset flex-1">
+                <legend className="fieldset-legend">Selling price tax type</legend>
+                <select {...productForm.register("sellingPriceTaxType")} className="select w-full">
+                  <option>Excluded</option>
+                  <option>Included</option>
+                </select>
+              </fieldset>
+            </div>
+            <div className="flex flex-row gap-3">
+              <fieldset className="fieldset flex-1 hidden">
+                <legend className="fieldset-legend">Product type</legend>
+                <input value="service" {...productForm.register("productType")} type="text" className="input w-full" placeholder="Type here" />
+              </fieldset>
+            </div>
+            <div className="flex flex-row gap-3">
+              <button disabled={addProductsFn.loading} type="submit" className={`flex-1 p-3 rounded-full bg-black relative text-white w-full ${addProductsFn.loading ? 'cursor-not-allowed bg-red-900' : ''}`}>
+                {addProductsFn.loading ? 'Saving...' : 'Submit'}
+              </button>
+              <button type="button" className="p-3 rounded-full bg-black relative text-white">
+                <Link href="/sales/service">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-6">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                  </svg>
+                </Link>
+              </button>
+            </div>
+          </form>
+          {
+            previewUrl != ''
+              ?
+              <div className="w-full md:w-1/4 flex flex-col justify-center items-center">
+                <img className="rounded-md" src={previewUrl} alt="Service preview" />
+              </div>
+              :
+              <></>
+          }
+        </div>
+      </div>
+
+      <dialog id="my_modal_category" className="modal text-black">
+        <div className="modal-box bg-white">
+          <div className="flex flex-col gap-3">
+            <span className="page-title">Add Category</span>
+            <form onSubmit={newCategoryForm.handleSubmit(submitCategory)} className="relative flex flex-col gap-3">
+              <input {...newCategoryForm.register("name")} type="text" placeholder="New category name" className="mb-3 w-full p-3 rounded-md border-1 border-black bg-white" />
+              <input value="xxx" {...newCategoryForm.register("categoryCode")} type="hidden" />
+              <textarea {...newCategoryForm.register("description")} className="textarea mb-3 w-full p-3 rounded-md border-1 border-black bg-white" placeholder="Category description"></textarea>
+              {addCategoryFn.error ? <label className="input-validator text-red-900">something went wrong</label> : <></>}
+              <div className="flex flex-row gap-3 mt-4 justify-end">
+                <button type="button" onClick={() => (document.getElementById('my_modal_category') as HTMLDialogElement)?.close()} className="btn p-3 rounded-md text-white bg-gray-400 border-none">
+                  Cancel
+                </button>
+                <button type="submit" disabled={addCategoryFn.loading} className={`btn p-3 rounded-md text-white bg-blue-900 border-none ${addCategoryFn.loading ? 'opacity-50' : ''}`}>
+                  {addCategoryFn.loading ? 'Adding...' : 'Add'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+        <form method="dialog" className="modal-backdrop">
+          <button>close</button>
+        </form>
+      </dialog>
+    </>
+  )
+}
