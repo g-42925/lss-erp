@@ -227,16 +227,31 @@ export default function TaxReportPage() {
 
     const aoa: (string | number)[][] = [headers]
 
+    const getTaxPercentage = (item: TaxEntry) => {
+      const subTotal = Number(item.subTotal) || 0
+      const taxAmount = Number(item.taxAmount) || 0
+      const rawPct = Number(item.taxValue) || 0
+      if (rawPct > 0) return rawPct
+      if (subTotal > 0 && taxAmount > 0) {
+        return Math.round(((taxAmount / subTotal) * 100) * 100) / 100
+      }
+      return 0
+    }
+
     filtered.forEach(item => {
+      const subTotal = Number(item.subTotal) || 0
+      const taxAmount = Number(item.taxAmount) || 0
+      const taxPct = getTaxPercentage(item)
+
       aoa.push([
         fmtDate(item.date),
         item.transactionNumber || '',
         item.customerName || '',
         item.productName || '',
         item.taxName || '',
-        Number(item.subTotal) || 0,
-        (Number(item.taxValue) || 0) / 100,
-        Number(item.taxAmount) || 0,
+        subTotal,
+        taxPct / 100,
+        taxAmount,
         item.taxInvoiceNumber || '-',
       ])
     })
@@ -290,8 +305,12 @@ export default function TaxReportPage() {
         if (c === 5 || c === 7) {
           style.numFmt = '#,##0'
         } else if (c === 6) {
-          const pct = Number(item.taxValue) || 0
-          style.numFmt = Number.isInteger(pct) ? '0%' : '0.0%'
+          const pct = getTaxPercentage(item)
+          style.numFmt = Number.isInteger(pct)
+            ? '0%'
+            : Number.isInteger(pct * 10)
+              ? '0.0%'
+              : '0.00%'
         }
         worksheet[addr].s = style
       }

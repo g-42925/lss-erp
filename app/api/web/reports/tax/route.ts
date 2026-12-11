@@ -243,6 +243,10 @@ export async function GET(request: NextRequest) {
           return base * taxPercentage
         }
 
+        const computedTaxPct = taxBase > 0
+          ? Math.round(((taxAmount / taxBase) * 100) * 100) / 100
+          : 0;
+
         reportData.push({
           id: `${inv._id.toString()}-${i}-${tn}`,
           transactionNumber: inv.invoiceNumber || inv.salesOrderNumber,
@@ -250,7 +254,7 @@ export async function GET(request: NextRequest) {
           customerName,
           productName,
           taxName: tn,
-          taxValue: 0,
+          taxValue: computedTaxPct,
           source: 'Service Order',
           taxInvoiceNumber: inv.taxInvoiceNumber || '',
           taxAmount: recalculateTax(recalculateBase(inv, taxBase), inv, taxAmount),
