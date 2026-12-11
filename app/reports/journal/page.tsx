@@ -768,11 +768,6 @@ export default function GeneralJournalReportPage() {
 												>
 													{entry.reference}
 												</div>
-												{entry.voucherNumber && (
-													<span className="block text-[10px] text-slate-400 mt-0.5">
-														Voucher: {entry.voucherNumber}
-													</span>
-												)}
 												<span
 													className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${entry.source === 'Manual Entry'
 														? 'bg-amber-100 text-amber-700'
