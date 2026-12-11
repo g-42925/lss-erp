@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
       category = formData.get("category") as string;
     }
 
-    if (!masterAccountId || !accountCode || !accountName || !category) {
+    if (!masterAccountId || !accountName || !category) {
       return NextResponse.json({
         noResult: true,
         message: "Missing required fields",
@@ -143,6 +143,21 @@ export async function POST(request: NextRequest) {
         result: null,
         error: true,
       });
+    }
+
+    if (!accountCode || !accountCode.trim()) {
+      const existingCoas = await Coa.find({ companyId: company._id })
+        .select("accountCode")
+        .lean();
+      const hundredCodes = existingCoas
+        .map((c: { accountCode?: string }) => Number(String(c?.accountCode || "").trim()))
+        .filter((n: number) => Number.isInteger(n) && n >= 100 && n < 1000);
+      accountCode =
+        hundredCodes.length === 0
+          ? "100"
+          : String(Math.max(...hundredCodes) + 1);
+    } else {
+      accountCode = accountCode.trim();
     }
 
     // Check for duplicate accountCode

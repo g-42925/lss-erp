@@ -53,9 +53,21 @@ export default function CoaPage() {
     }
   }, [masterAccountId, hasHydrated])
 
+  function generateNextAccountCode(coas: Array<{ accountCode?: string }> = []): string {
+    const hundredCodes = coas
+      .map((c) => Number(String(c?.accountCode || '').trim()))
+      .filter((n) => Number.isInteger(n) && n >= 100 && n < 1000)
+
+    if (hundredCodes.length === 0) {
+      return "100"
+    }
+
+    return String(Math.max(...hundredCodes) + 1)
+  }
+
   function openCreateModal() {
     setEditingCoa(null)
-    setAccountCode("")
+    setAccountCode(generateNextAccountCode(getCoaFn.result || []))
     setAccountName("")
     setCategory("Asset")
     setOpenModal(true)
@@ -375,7 +387,7 @@ export default function CoaPage() {
                   type="text"
                   value={accountCode}
                   onChange={e => setAccountCode(e.target.value)}
-                  placeholder="e.g., 100-01"
+                  placeholder="e.g., 100"
                   className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all font-medium"
                   required
                 />
