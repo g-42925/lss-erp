@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import useAuth from "@/store/auth"
 import { useRouter } from "next/navigation"
-import * as XLSX from 'xlsx'
+import * as SXLSX from 'xlsx-js-style'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type PphDirection = 'incoming_reduced' | 'outgoing_reduced' | 'non_pph'
@@ -205,24 +205,153 @@ export default function TaxReportPage() {
 
   function toExcel() {
     if (filtered.length === 0) return alert('Tidak ada data untuk diexport')
-    const data = filtered.map(item => ({
-      'Tanggal': fmtDate(item.date),
-      'Kategori / Kondisi': getDirectionLabel(getEntryDirection(item)),
-      'No Transaksi': item.transactionNumber,
-      'Pelanggan / Vendor': item.customerName,
-      'Produk / Layanan': item.productName,
-      'Tipe Pajak': item.taxName,
-      'Tax Base (Subtotal)': item.subTotal,
-      'Nilai Pajak (%)': item.taxValue,
-      'Nominal Pajak': item.taxAmount,
-      'No Faktur / Bukti Potong': item.taxInvoiceNumber || '-',
-      'Link Bukti Potong PPh': item.pphProofFile || '-',
-      'Sumber': item.source,
-    }))
-    const worksheet = XLSX.utils.json_to_sheet(data)
-    const workbook = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Tax Report')
-    XLSX.writeFile(workbook, `tax-report-${new Date().toISOString().slice(0, 10)}.xlsx`)
+
+    const thinBorder = {
+      top: { style: 'thin', color: { rgb: '000000' } },
+      bottom: { style: 'thin', color: { rgb: '000000' } },
+      left: { style: 'thin', color: { rgb: '000000' } },
+      right: { style: 'thin', color: { rgb: '000000' } },
+    }
+
+    const headers = [
+      'Tanggal',
+      'No. Invoice',
+      'Nama Customer',
+      'Produk / Layanan',
+      'Tipe Pajak',
+      'DPP',
+      'Nilai Pajak (%)',
+      'Nominal Pajak',
+      'No Faktur Pajak',
+    ]
+
+    const aoa: (string | number)[][] = [headers]
+
+    filtered.forEach(item => {
+      aoa.push([
+        fmtDate(item.date),
+        item.transactionNumber || '',
+        item.customerName || '',
+        item.productName || '',
+        item.taxName || '',
+        Number(item.subTotal) || 0,
+        (Number(item.taxValue) || 0) / 100,
+        Number(item.taxAmount) || 0,
+        item.taxInvoiceNumber || '-',
+      ])
+    })
+
+    const totalNominalPajak = filtered.reduce(
+      (sum, item) => sum + (Number(item.taxAmount) || 0),
+      0
+    )
+
+    // Total row: only G (Total =), H (sum), I (empty with border)
+    const totalRowIndex = filtered.length + 1
+    aoa.push(['', '', '', '', '', '', 'Total =', totalNominalPajak, ''])
+
+    const worksheet = SXLSX.utils.aoa_to_sheet(aoa)
+
+    // Style header row (row 0)
+    for (let c = 0; c < headers.length; c++) {
+      const addr = SXLSX.utils.encode_cell({ r: 0, c })
+      if (!worksheet[addr]) continue
+      worksheet[addr].s = {
+        font: { bold: true, color: { rgb: '000000' } },
+        alignment: { horizontal: 'center', vertical: 'center' },
+        border: thinBorder,
+      }
+    }
+
+    // Style data rows (rows 1..filtered.length)
+    const colAlignments: ('left' | 'center' | 'right')[] = [
+      'center', // Tanggal
+      'center', // No. Invoice
+      'left',   // Nama Customer
+      'center', // Produk / Layanan
+      'center', // Tipe Pajak
+      'right',  // DPP
+      'center', // Nilai Pajak (%)
+      'right',  // Nominal Pajak
+      'center', // No Faktur Pajak
+    ]
+
+    filtered.forEach((item, idx) => {
+      const r = idx + 1
+      for (let c = 0; c < headers.length; c++) {
+        const addr = SXLSX.utils.encode_cell({ r, c })
+        if (!worksheet[addr]) {
+          worksheet[addr] = { t: 's', v: '' }
+        }
+        const style: Record<string, unknown> = {
+          alignment: { horizontal: colAlignments[c], vertical: 'center' },
+          border: thinBorder,
+        }
+        if (c === 5 || c === 7) {
+          style.numFmt = '#,##0'
+        } else if (c === 6) {
+          const pct = Number(item.taxValue) || 0
+          style.numFmt = Number.isInteger(pct) ? '0%' : '0.0%'
+        }
+        worksheet[addr].s = style
+      }
+    })
+
+    // Remove empty cells A..F on total row so they have no border/content, and style G..I
+    for (let c = 0; c < 6; c++) {
+      const addr = SXLSX.utils.encode_cell({ r: totalRowIndex, c })
+      delete worksheet[addr]
+    }
+
+    const totalLabelAddr = SXLSX.utils.encode_cell({ r: totalRowIndex, c: 6 })
+    worksheet[totalLabelAddr] = {
+      t: 's',
+      v: 'Total =',
+      s: {
+        font: { bold: true, color: { rgb: '000000' } },
+        alignment: { horizontal: 'right', vertical: 'center' },
+        border: thinBorder,
+      },
+    }
+
+    const lastDataExcelRow = filtered.length + 1
+    const totalValueAddr = SXLSX.utils.encode_cell({ r: totalRowIndex, c: 7 })
+    worksheet[totalValueAddr] = {
+      t: 'n',
+      v: totalNominalPajak,
+      f: `SUM(H2:H${lastDataExcelRow})`,
+      s: {
+        font: { bold: true, color: { rgb: '000000' } },
+        alignment: { horizontal: 'right', vertical: 'center' },
+        numFmt: '#,##0',
+        border: thinBorder,
+      },
+    }
+
+    const totalEndAddr = SXLSX.utils.encode_cell({ r: totalRowIndex, c: 8 })
+    worksheet[totalEndAddr] = {
+      t: 's',
+      v: '',
+      s: {
+        border: thinBorder,
+      },
+    }
+
+    worksheet['!cols'] = [
+      { wch: 14 }, // Tanggal
+      { wch: 18 }, // No. Invoice
+      { wch: 48 }, // Nama Customer
+      { wch: 20 }, // Produk / Layanan
+      { wch: 14 }, // Tipe Pajak
+      { wch: 18 }, // DPP
+      { wch: 16 }, // Nilai Pajak (%)
+      { wch: 18 }, // Nominal Pajak
+      { wch: 20 }, // No Faktur Pajak
+    ]
+
+    const workbook = SXLSX.utils.book_new()
+    SXLSX.utils.book_append_sheet(workbook, worksheet, 'Tax Report')
+    SXLSX.writeFile(workbook, `tax-report-${new Date().toISOString().slice(0, 10)}.xlsx`)
   }
 
   // ─── Render ───────────────────────────────────────────────────────────────────
