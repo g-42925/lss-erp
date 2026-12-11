@@ -227,7 +227,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             >
               <SidebarItem href="/inventory/exit">Exit</SidebarItem>
               <SidebarItem href="/warehouse/adjust">Adjust</SidebarItem>
-              <SidebarItem href="/warehouse/availability">Stock</SidebarItem>
               <SidebarItem href="/warehouse/movement">Shipping</SidebarItem>
               <SidebarItem href="/warehouse/new">New</SidebarItem>
               <SidebarItem href="/warehouse/receiving">Receiving</SidebarItem>
@@ -363,9 +362,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               <SidebarItem href="/reports/product-purchase">Product Purchases</SidebarItem>
               <SidebarItem href="/finance/report/sell-payment">Sell Payment</SidebarItem>
               <SidebarItem href="/finance/report/purchase-payment">Purchase Payment</SidebarItem>
-              <SidebarItem href="/reports/stock-report">Stock Report</SidebarItem>
-              <SidebarItem href="/reports/remarks">Remark Report</SidebarItem>
-              <SidebarItem href="/reports/expiry">Expiry Report</SidebarItem>
               <SidebarItem href="/work-orders">Work Orders</SidebarItem>
             </ParentMenu>
           </ul>

@@ -16,6 +16,7 @@ import { Delete01Icon } from '@hugeicons/core-free-icons';
 import { Edit03Icon } from '@hugeicons/core-free-icons';
 import { AddCircleHalfDotIcon } from '@hugeicons/core-free-icons';
 import { ArrowLeftRightIcon } from '@hugeicons/core-free-icons';
+import BonFakturModal from '@/components/BonFakturModal';
 
 export default function Order() {
   return (
@@ -30,6 +31,7 @@ function OrderContent() {
   const isSuperAdmin = useAuth((state) => state.isSuperAdmin)
   const userId = useAuth((state) => state.userId)
   const userName = useAuth((state) => state.name)
+  const companyName = useAuth((state) => state.companyName)
   const masterAccountId = useAuth((state) => state.masterAccountId)
   const hasHydrated = useAuth((s) => s._hasHydrated)
   const [searchTerm, setSearchTerm] = useState("")
@@ -81,6 +83,7 @@ function OrderContent() {
   const [orders, setOrders] = useState<any[]>([])
   const [unAvailableList, setUnAvailableList] = useState<any[]>([])
   const [openDialog, setOpenDialog] = useState(false);
+  const [bonFakturOrder, setBonFakturOrder] = useState<any>(null);
   const [taxEditApprovalCode, setTaxEditApprovalCode] = useState<string>("")
 
 
@@ -768,6 +771,10 @@ function OrderContent() {
       alert(m)
     }
   })
+  const getCompaniesFn = useFetch<any, any>({
+    url: '',
+    method: 'GET'
+  })
   function activateInvoice(x: any, son: string) {
 
     // Build a set of unavailable product IDs with their quantities
@@ -1322,6 +1329,7 @@ function OrderContent() {
       const url5 = `/api/web/bank-accounts?id=${masterAccountId}`
       const url6 = `/api/web/customers?id=${masterAccountId}`
       const url7 = `/api/web/refund?id=${masterAccountId}`
+      const url8 = `/api/web/companies?id=${masterAccountId}`
 
       getProductsFn.fn(url, JSON.stringify({}), _ => { })
       getLocationsFn.fn(url2, JSON.stringify({}), _ => { })
@@ -1330,6 +1338,7 @@ function OrderContent() {
       bankAccountFn.fn(url5, JSON.stringify({}), (_) => { })
       getCustomersFn.fn(url6, JSON.stringify({}), (_) => { })
       getRefundsFn.fn(url7, JSON.stringify({}), (_) => { })
+      getCompaniesFn.fn(url8, JSON.stringify({}), (_) => { })
     }
   }, [masterAccountId])
 
@@ -1672,7 +1681,7 @@ function OrderContent() {
     :
     (
       <>
-        <div className="h-full p-3 md:p-6 flex flex-col gap-3 text-black">
+        <div className="h-full p-3 md:p-6 flex flex-col gap-3 text-black print:hidden">
           <span className="page-title">Product Order</span>
           <div className="bg-white flex-1 min-h-0 overflow-y-auto border-t-4 border-blue-900 flex flex-col p-6 gap-6 relative">
             <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
@@ -1821,7 +1830,7 @@ function OrderContent() {
                                           )
                                         }
                                       </li>
-                                      <li>
+                                      <li className="hidden">
                                         <button onClick={() => openOrderCartModal(x)} className="flex items-center gap-3">
                                           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-5">
                                             <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
@@ -1830,7 +1839,7 @@ function OrderContent() {
                                         </button>
                                       </li>
                                       {x.adjustment && x.adjustment.length > 0 && (
-                                        <li>
+                                        <li className="hidden">
                                           <button onClick={() => openAdjustmentModal(x)} className="flex items-center gap-3 text-amber-600 hover:text-amber-700 hover:bg-amber-50">
                                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-5">
                                               <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -1840,16 +1849,24 @@ function OrderContent() {
                                           </button>
                                         </li>
                                       )}
-                                      <li>
+                                      <li className="hidden">
                                         <button onClick={() => addUnvailable(x)} className="flex items-center gap-3 text-red-600 hover:text-red-700 hover:bg-red-50">
                                           <HugeiconsIcon icon={Delete01Icon} size={18} />
                                           <span className="font-semibold">Mark Unavailable</span>
                                         </button>
                                       </li>
-                                      <li>
+                                      <li className="hidden">
                                         <button onClick={() => activateInvoice(x, x.salesOrderNumber)} className="flex items-center gap-3 text-blue-600 hover:text-blue-700 hover:bg-blue-50">
                                           {activateInvoiceFn.loading ? <span className="loading loading-spinner loading-xs"></span> : <HugeiconsIcon icon={AddInvoiceIcon} size={18} />}
                                           <span className="font-semibold">Activate Invoice</span>
+                                        </button>
+                                      </li>
+                                      <li>
+                                        <button onClick={() => setBonFakturOrder(x)} className="flex items-center gap-3 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50">
+                                          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-[18px]">
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5Zm-3 0h.008v.008H15V10.5Z" />
+                                          </svg>
+                                          <span className="font-semibold">Buat Bon Faktur</span>
                                         </button>
                                       </li>
                                       {!x.void && (
@@ -2934,6 +2951,14 @@ function OrderContent() {
             </div>
           </div>
         </dialog>
+        <BonFakturModal
+          order={bonFakturOrder}
+          products={getProductsFn.result || []}
+          company={getCompaniesFn.result?.[0] || null}
+          fallbackCompanyName={companyName}
+          cashierName={userName}
+          onClose={() => setBonFakturOrder(null)}
+        />
       </>
     )
 }
