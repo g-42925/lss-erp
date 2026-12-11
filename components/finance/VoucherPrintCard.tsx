@@ -79,7 +79,7 @@ function terbilang(n: number): string {
     if (num < 20) return satuan[num];
     if (num < 100)
       return (
-        satuan[Math.floor(num / 10) + 8] +
+        satuan[Math.floor(num / 10)] +
         " Puluh" +
         (num % 10 ? " " + satuan[num % 10] : "")
       );
