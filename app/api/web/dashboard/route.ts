@@ -295,7 +295,7 @@ export async function GET(req: NextRequest) {
     // ])
 
     const [totalDebts] = await Purchase.aggregate([
-      { $match: { companyId: cid } },
+      { $match: { companyId: cid, status: { $ne: 'void' } } },
       { $match: { $expr: { $lt: ["$payAmount", "$finalPrice"] } } },
       { $addFields: { debt: { $subtract: ["$finalPrice", "$payAmount"] } } },
       {
@@ -335,10 +335,59 @@ export async function GET(req: NextRequest) {
         }
       },
       {
+        $lookup: {
+          from: 'vendors',
+          localField: 'vendorId',
+          foreignField: '_id',
+          as: 'vendor'
+        }
+      },
+      { $unwind: { path: '$vendor', preserveNullAndEmptyArrays: true } },
+      {
+        $lookup: {
+          from: 'taxes',
+          localField: 'vendor.taxes',
+          foreignField: '_id',
+          as: 'vendorTaxes'
+        }
+      },
+      {
         $addFields: {
           vendorPaid: { $ifNull: ['$vendorPaid', 0] },
+          baseVendorAmount: {
+            $cond: {
+              if: { $gt: [{ $size: { $ifNull: ['$relatedInvoices', []] } }, 0] },
+              then: { $sum: '$relatedInvoices.debt' },
+              else: { $ifNull: ['$debt', 0] }
+            }
+          }
+        }
+      },
+      // PPN menambah hutang, PPh mengurangi hutang (sama dengan modul hutang)
+      {
+        $addFields: {
+          taxRatePct: {
+            $reduce: {
+              input: { $ifNull: ['$vendorTaxes', []] },
+              initialValue: 0,
+              in: {
+                $cond: [
+                  '$$this.isPPh',
+                  { $subtract: ['$$value', '$$this.value'] },
+                  { $add: ['$$value', '$$this.value'] }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        $addFields: {
           totalVendorAmount: {
-            $sum: '$relatedInvoices.debt'
+            $add: [
+              '$baseVendorAmount',
+              { $divide: [{ $multiply: ['$baseVendorAmount', '$taxRatePct'] }, 100] }
+            ]
           }
         }
       },
