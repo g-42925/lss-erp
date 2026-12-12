@@ -6,6 +6,21 @@ import useFetch from '@/hooks/useFetch'
 
 import useAuth from '@/store/auth'
 
+const MONTH_OPTIONS = [
+  { value: '01', label: 'Januari' },
+  { value: '02', label: 'Februari' },
+  { value: '03', label: 'Maret' },
+  { value: '04', label: 'April' },
+  { value: '05', label: 'Mei' },
+  { value: '06', label: 'Juni' },
+  { value: '07', label: 'Juli' },
+  { value: '08', label: 'Agustus' },
+  { value: '09', label: 'September' },
+  { value: '10', label: 'Oktober' },
+  { value: '11', label: 'November' },
+  { value: '12', label: 'Desember' },
+]
+
 export default function CoaPage() {
   const masterAccountId = useAuth((state) => state.masterAccountId)
   const hasHydrated = useAuth((s) => s._hasHydrated)
@@ -28,6 +43,8 @@ export default function CoaPage() {
   const [cashflowFilter, setCashflowFilter] = useState<'all' | 'in' | 'out' | 'selected' | 'unassigned'>('all')
   const [accountTypeFilter, setAccountTypeFilter] = useState<'all' | 'Cash' | 'Bank'>('all')
   const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>("")
+  const [cashflowYear, setCashflowYear] = useState<string>("")
+  const [cashflowMonth, setCashflowMonth] = useState<string>("")
 
   const getCoaFn = useFetch<any[], any>({
     url: '',
@@ -126,6 +143,8 @@ export default function CoaPage() {
     setCashflowFilter("all")
     setAccountTypeFilter("all")
     setSelectedBankAccountId("")
+    setCashflowYear("")
+    setCashflowMonth("")
     setLoadingCashflows(true)
     try {
       const res = await fetch(`/api/web/finance/accounting/coa/cashflows?id=${masterAccountId}`, {
@@ -163,11 +182,29 @@ export default function CoaPage() {
     )
   }
 
+  const cashflowYears = Array.from(
+    new Set(
+      cashflows
+        .map((cf) => {
+          const d = new Date(cf.date)
+          return Number.isNaN(d.getTime()) ? '' : String(d.getFullYear())
+        })
+        .filter(Boolean)
+    )
+  ).sort((a, b) => Number(b) - Number(a))
+
   const filteredCashflows = cashflows.filter((cf) => {
     if (accountTypeFilter === 'Cash' && cf.accountType !== 'Cash') return false
     if (accountTypeFilter === 'Bank') {
       if (cf.accountType !== 'Bank') return false
       if (selectedBankAccountId && cf.bankAccountId !== selectedBankAccountId) return false
+    }
+
+    if (cashflowYear || cashflowMonth) {
+      const d = new Date(cf.date)
+      if (Number.isNaN(d.getTime())) return false
+      if (cashflowYear && String(d.getFullYear()) !== cashflowYear) return false
+      if (cashflowMonth && String(d.getMonth() + 1).padStart(2, '0') !== cashflowMonth) return false
     }
 
     if (cashflowFilter === 'in' && cf.type !== 'in') return false
@@ -513,6 +550,43 @@ export default function CoaPage() {
                       {item.label}
                     </button>
                   ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={cashflowYear}
+                    onChange={(e) => setCashflowYear(e.target.value)}
+                    aria-label="Filter tahun"
+                    className="px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">Semua Tahun</option>
+                    {cashflowYears.map((year) => (
+                      <option key={year} value={year}>{year}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={cashflowMonth}
+                    onChange={(e) => setCashflowMonth(e.target.value)}
+                    aria-label="Filter bulan"
+                    className="px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">Semua Bulan</option>
+                    {MONTH_OPTIONS.map((month) => (
+                      <option key={month.value} value={month.value}>{month.label}</option>
+                    ))}
+                  </select>
+                  {(cashflowYear || cashflowMonth) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCashflowYear("")
+                        setCashflowMonth("")
+                      }}
+                      className="px-3 py-2 rounded-xl text-xs font-bold text-gray-600 bg-white border border-gray-200 hover:bg-gray-100 transition-colors whitespace-nowrap"
+                    >
+                      Reset Periode
+                    </button>
+                  )}
                 </div>
 
                 {accountTypeFilter === 'Bank' && (
