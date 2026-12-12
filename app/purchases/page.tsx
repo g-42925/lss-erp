@@ -1368,16 +1368,22 @@ function Purchases() {
     setEditItems(prev => prev.filter((_, i) => i !== index))
   }
 
+  function purchaseAmount(purchase: any) {
+    if (!purchase) return 0
+
+    if (Array.isArray(purchase.items) && purchase.items.length > 0) {
+      const total = purchase.items.reduce((sum: number, it: any) => sum + (Number(it?.finalPrice) || 0), 0)
+      return total > 0 ? total : (Number(purchase.finalPrice) || 0)
+    }
+
+    return Number(purchase.finalPrice) || 0
+  }
+
   function calcTotal(_id: string) {
     const purchase = pr.find((item) => item._id === _id)
     if (!purchase) return 0
 
-    if (Array.isArray(purchase.items) && purchase.items.length > 0) {
-      const total = purchase.items.reduce((sum: number, it: any) => sum + (it.finalPrice || 0), 0)
-      return total > 0 ? total : (purchase.finalPrice || 0)
-    }
-
-    return purchase.finalPrice || 0
+    return purchaseAmount(purchase)
   }
 
   function calcEditItemsTotal() {
@@ -2375,6 +2381,17 @@ function Purchases() {
 
   const taxPreview = getTaxPreview()
 
+  // Total purchase non-service: akumulasi nilai PO yang tampil, PO void tidak dihitung.
+  const purchaseTotal = displayedPurchases
+    .filter((purchase) => purchase.status !== "void")
+    .reduce(
+      (acc, purchase) => ({
+        count: acc.count + 1,
+        total: acc.total + purchaseAmount(purchase),
+      }),
+      { count: 0, total: 0 }
+    )
+
   return (
     <>
       <div className="min-h-full p-3 md:p-6 flex flex-col gap-3 text-black">
@@ -2560,6 +2577,23 @@ function Purchases() {
           </div>
 
 
+
+          {/* TOTAL PURCHASE (NON-SERVICE) */}
+          {filterType !== "service" && !getFn.loading && !getFn.error && !getFn.noResult && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+              <div className="flex flex-col">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                  Total Purchase
+                </span>
+                <span className="text-xs text-gray-500">
+                  {purchaseTotal.count} P.O — tidak termasuk P.O void
+                </span>
+              </div>
+              <span className="text-xl font-semibold text-blue-900">
+                {purchaseTotal.total.toLocaleString("id-ID")}
+              </span>
+            </div>
+          )}
 
           {/* TABLE */}
           {
