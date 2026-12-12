@@ -412,6 +412,7 @@ export default function CoaPage() {
                   onChange={e => setCategory(e.target.value)}
                   className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all font-medium"
                 >
+                  <option value="Revenue">Revenue</option>
                   <option value="Income">Income</option>
                   <option value="Expense">Expense</option>
                 </select>
@@ -504,11 +505,10 @@ export default function CoaPage() {
                           setSelectedBankAccountId('')
                         }
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                        accountTypeFilter === item.key
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${accountTypeFilter === item.key
                           ? 'bg-indigo-600 text-white shadow-sm'
                           : 'text-gray-600 hover:bg-gray-100'
-                      }`}
+                        }`}
                     >
                       {item.label}
                     </button>
@@ -597,11 +597,10 @@ export default function CoaPage() {
                                 {cf.type}
                               </span>
                               {cf.source && (
-                                <span className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${
-                                  cf.source === 'Sales Invoice'
+                                <span className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${cf.source === 'Sales Invoice'
                                     ? 'bg-blue-50 text-blue-700 border-blue-200'
                                     : 'bg-gray-50 text-gray-600 border-gray-200'
-                                }`}>
+                                  }`}>
                                   {cf.source}
                                 </span>
                               )}
