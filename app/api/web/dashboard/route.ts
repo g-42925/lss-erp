@@ -8,6 +8,7 @@ import Product from '@/models/Product'
 import Customer from '@/models/Customer'
 import Companie from '@/models/Companie'
 import Invoice from '@/models/Invoice'
+import Cashflow from '@/models/Cashflow'
 
 export async function GET(req: NextRequest) {
   try {
@@ -603,13 +604,37 @@ export async function GET(req: NextRequest) {
       }
     ])
 
-    const [expenses] = await Purchase.aggregate([
+    // ── 14. Total Pengeluaran: akumulasi cashflow keluar (Cash + Bank) ──
+    // Sumbernya sama dengan module cashflow report: seluruh entri Cashflow
+    // bertipe 'out' (semua rekening bank ikut, tanpa filter bankAccountId)
+    // ditambah uang muka PO yang tercatat sebagai Log initial dan tampil
+    // sebagai "out" di report cash/bank. Pembayaran lanjutan hanya tersimpan
+    // di Cashflow (Log-nya initial: false), jadi tidak terhitung dua kali.
+    const [cashflowOut] = await Cashflow.aggregate([
       {
         $match: {
           companyId: cid,
-          status: { $in: ['approved', 'ordered', 'completed'] }
+          type: 'out',
+          accountType: { $in: ['Cash', 'Bank'] }
         }
       },
+      {
+        $group: {
+          _id: null,
+          totalExpense: { $sum: { $abs: '$amount' } },
+          cashTotal: {
+            $sum: { $cond: [{ $eq: ['$accountType', 'Cash'] }, { $abs: '$amount' }, 0] }
+          },
+          bankTotal: {
+            $sum: { $cond: [{ $eq: ['$accountType', 'Bank'] }, { $abs: '$amount' }, 0] }
+          },
+          count: { $sum: 1 }
+        }
+      }
+    ])
+
+    const [purchaseDownPayments] = await Purchase.aggregate([
+      { $match: { companyId: cid } },
       {
         $lookup: {
           from: 'logs',
@@ -618,18 +643,18 @@ export async function GET(req: NextRequest) {
           as: 'logs'
         }
       },
-      {
-        $unwind: '$logs'
-      },
+      { $unwind: '$logs' },
+      { $match: { 'logs.initial': true, 'logs.amount': { $gt: 0 } } },
       {
         $group: {
           _id: null,
-          totalExpense: {
-            $sum: '$logs.amount'
-          }
+          total: { $sum: '$logs.amount' }
         }
       }
     ])
+
+    const totalExpense =
+      (cashflowOut?.totalExpense ?? 0) + (purchaseDownPayments?.total ?? 0)
 
 
     // ── 15. Total Invoice Count (all-time) ──
@@ -678,7 +703,7 @@ export async function GET(req: NextRequest) {
         expiredCount: expiredBatches[0]?.count ?? 0,
         expiredQty: expiredBatches[0]?.totalQty ?? 0,
         totalPurchase: totalPurchase?.total ?? 0,
-        totalExpense: expenses?.totalExpense ?? 0,
+        totalExpense,
         totalCustomers,
         totalProducts,
         pendingPurchases,

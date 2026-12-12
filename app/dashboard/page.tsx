@@ -307,10 +307,10 @@ export default function DashboardPage() {
                 <KpiCard
                   label="Pengeluaran"
                   change={-data.purchaseChange}
-                  value={data.totalExpense.toLocaleString("id-ID")}
+                  value={Math.round(data.totalExpense).toLocaleString("id-ID")}
                   gradient="bg-gradient-to-br from-orange-500 to-amber-600"
                   icon={<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-5 text-white"><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" /></svg>}
-                  linkHref="/purchases/requisition"
+                  linkHref="/dashboard/finance/cashflow"
                 />
                 <KpiCard
                   label="Piutang"
@@ -327,7 +327,7 @@ export default function DashboardPage() {
               {[
                 { label: "Total Pelanggan", value: data.totalCustomers, icon: "🧑‍💼", href: "/customers" },
                 { label: "Total Produk", value: data.totalProducts, icon: "📦", href: "/products/add/good" },
-                { label: "Total Purchase", value: data.totalPurchase.toLocaleString("id-ID"), icon: "🧑‍💼", href: "/purchases/requisition" },
+                { label: "Total Purchase", value: data.totalPurchase.toLocaleString("id-ID"), icon: "🧑‍💼", href: "/purchases" },
                 { label: "Hutang", value: data.totalDebt.toLocaleString("id-ID"), icon: "💳", href: "/finance/debt" },
               ]
                 .map((item) => (
@@ -533,8 +533,8 @@ export default function DashboardPage() {
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
                 {[
                   { label: "Order Baru", icon: "➕", href: "/sales/order", color: "bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-100" },
-                  { label: "Quotation", icon: "📄", href: "/sales/quotations", color: "bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-100" },
-                  { label: "Requisition", icon: "🛒", href: "/purchases/requisition", color: "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-100" },
+                  { label: "Quotation", icon: "📄", href: "/sales/quotation", color: "bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-100" },
+                  { label: "Requisition", icon: "🛒", href: "/purchases", color: "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-100" },
                   { label: "Receiving", icon: "📥", href: "/warehouse/receiving", color: "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-100" },
                   { label: "Invoice", icon: "🧾", href: "/sales/p-invoice", color: "bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-100" },
                   { label: "Laporan P&L", icon: "📊", href: "/reports/profit-loss", color: "bg-pink-50 hover:bg-pink-100 text-pink-700 border-pink-100" },
