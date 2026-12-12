@@ -6,7 +6,7 @@ const coaSchema = new mongoose.Schema({
   category: {
     type: String,
     required: true,
-    enum: ['Income', 'Expense']
+    enum: ['Income', 'Expense', 'Revenue']
   },
   companyId: {
     type: mongoose.Schema.Types.ObjectId,

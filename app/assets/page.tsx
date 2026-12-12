@@ -1041,7 +1041,7 @@ export default function AssetsPage() {
 
                                 {visibleUnits.length === 0 ? (
                                   <div className="bg-white border border-slate-200 rounded-xl p-6 text-center text-slate-400 text-sm">
-                                    <p>Tidak ada unit dengan kondisi "{CONDITION_OPTIONS.find(o => o.value === currentCondition)?.label}".</p>
+                                    <p>Tidak ada unit dengan kondisi &quot;{CONDITION_OPTIONS.find(o => o.value === currentCondition)?.label}&quot;.</p>
                                     <button
                                       type="button"
                                       onClick={() =>

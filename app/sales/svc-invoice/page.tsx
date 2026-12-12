@@ -42,6 +42,7 @@ export default function Invoices() {
   const [invoicesToPrint, setInvoicesToPrint] = useState<any[]>([])
   const [searchQuery, setSearchQuery] = useState<string>("")
   const [filterStatus, setFilterStatus] = useState<string>("unpaid")
+  const [selectedProduct, setSelectedProduct] = useState<string>("")
 
 
   function openInvoice(invoice: any) {
@@ -258,6 +259,13 @@ export default function Invoices() {
       }
     }
 
+    if (selectedProduct) {
+      const invoiceProductId = String(s.order?.product?._id || s.order?.productId || "");
+      if (invoiceProductId !== selectedProduct) {
+        return false;
+      }
+    }
+
     if (!selectedMonth) return true;
     if (!s.date) return false;
     const d = new Date(s.date);
@@ -268,7 +276,7 @@ export default function Invoices() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, filterStatus, selectedMonth]);
+  }, [searchQuery, filterStatus, selectedMonth, selectedProduct]);
 
   const paginatedInvoices = filteredInvoices.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
@@ -397,6 +405,13 @@ export default function Invoices() {
   }
 
 
+  function getInvoiceTaxes(invoice: any): any[] {
+    const invoiceTaxes = invoice?.taxes
+    if (Array.isArray(invoiceTaxes) && invoiceTaxes.length > 0) return invoiceTaxes
+    const orderTaxes = invoice?.order?.taxes
+    return Array.isArray(orderTaxes) ? orderTaxes : []
+  }
+
   function fSubtotal(invoice: any) {
     const isOneTimeService = invoice?.order?.contractType === "One Time" && invoice?.order?.frequency === "Once"
     const price = invoice?.price ?? invoice?.order?.price
@@ -424,19 +439,15 @@ export default function Invoices() {
     const baseTotal = isOneTimeService ? price : price - ((price / qty) * invoice?.missing)
     // hitung total setelah ditambah pajak non-PPh dan dikurangi PPh
     let totalWithTax = baseTotal;
-    const taxes = invoice?.taxes ?? invoice?.order?.taxes;
-    if (taxes) {
-      taxes.forEach((tax: any) => {
+    const orderTaxes = getInvoiceTaxes(invoice);
+    if (orderTaxes.length > 0) {
+      orderTaxes.forEach((tax: any) => {
+        const taxValue = Number(tax.taxValue) || 0
+        const taxPercentage = price > 0 ? (taxValue / price) * 100 : 0
         if (tax.isPPh) {
-          const taxValue = tax.taxValue
-          const price = invoice.price
-          const taxPercentage = (taxValue / price) * 100
           totalWithTax -= recalculatePPH(invoice, taxPercentage, baseTotal, taxValue)
         }
         else {
-          const taxValue = tax.taxValue
-          const price = invoice.price
-          const taxPercentage = (taxValue / price) * 100
           totalWithTax += recalculatePPN(invoice, taxPercentage, baseTotal, taxValue)
         }
       });
@@ -446,8 +457,8 @@ export default function Invoices() {
 
 
   function hasPpnTax(invoice: any): boolean {
-    const taxes = invoice?.taxes ?? invoice?.order?.taxes ?? []
-    return Array.isArray(taxes) && taxes.some((t: any) =>
+    const taxes = getInvoiceTaxes(invoice)
+    return taxes.some((t: any) =>
       !t.isPPh && String(t.taxName || t.name || '').toLowerCase().includes('ppn')
     )
   }
@@ -592,7 +603,15 @@ export default function Invoices() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
-            <div className="flex flex-row gap-2 items-center ml-auto">
+            <div className="flex flex-row flex-wrap gap-2 items-center ml-auto">
+              <select className="select select-sm select-bordered w-40" value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}>
+                <option value="">Semua Produk</option>
+                {(products || []).map((p: any) => (
+                  <option key={p._id} value={String(p._id)}>
+                    {p.productName}{p.variantName ? ` - ${p.variantName}` : ""}
+                  </option>
+                ))}
+              </select>
               <select className="select select-sm select-bordered w-32" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
                 <option value="all">Semua Status</option>
                 <option value="unpaid">Unpaid</option>
@@ -1189,7 +1208,7 @@ export default function Invoices() {
                 </div>
                 {getTaxesFn.result && getTaxesFn.result.length > 0
                   ? getTaxesFn.result.map((tax: any, idx: number) => {
-                    const taxes = selectedInvoice?.taxes ?? selectedInvoice?.order?.taxes;
+                    const taxes = getInvoiceTaxes(selectedInvoice);
                     const appliedTax = taxes?.find((t: any) => (t.taxName || t.name) === tax.name);
                     const taxVal = appliedTax ? appliedTax.taxValue : 0;
                     const sign = appliedTax ? (tax.isPPh ? '-' : '+') : '';
@@ -1424,7 +1443,7 @@ export default function Invoices() {
                 </div>
                 {getTaxesFn.result && getTaxesFn.result.length > 0
                   ? getTaxesFn.result.map((tax: any, idx: number) => {
-                    const taxes = invoiceToPrint?.taxes ?? invoiceToPrint?.order?.taxes;
+                    const taxes = getInvoiceTaxes(invoiceToPrint);
                     const appliedTax = taxes?.find((t: any) => (t.taxName || t.name) === tax.name);
                     if (appliedTax) {
                       const sign = appliedTax ? (tax.isPPh ? '-' : '+') : '';

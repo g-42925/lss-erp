@@ -57,11 +57,12 @@ export default function QualityControl() {
     });
   }
 
+  useEffect(() => {
+    if (hasHydrated && !loggedIn) window.location.href = '/login';
+  }, [hasHydrated, loggedIn]);
+
   if (!hasHydrated) return null;
-  if (!loggedIn) {
-    if (typeof window !== "undefined") window.location.href = '/login';
-    return null;
-  }
+  if (!loggedIn) return null;
 
   return (
     <div className="h-full p-3 md:p-6 flex flex-col gap-3 text-black">

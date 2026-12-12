@@ -64,6 +64,9 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const stored = localStorage.getItem('sidebar-collapsed')
+    // Dibaca setelah mount: localStorage tidak ada saat SSR, jadi inisialisasi
+    // lewat useState akan memicu hydration mismatch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (stored === 'true') setCollapsed(true)
   }, [])
 

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 
 export const metadata: Metadata = {
 	title: "Offline — Leryn ERP",
@@ -14,9 +15,9 @@ export default function OfflinePage() {
 					Halaman ini belum tersimpan di perangkat. Draft yang dibuat saat offline tetap aman
 					dan akan tersinkron setelah koneksi kembali.
 				</p>
-				<a href="/" className="btn btn-sm btn-primary mt-4">
+				<Link href="/" className="btn btn-sm btn-primary mt-4">
 					Kembali ke beranda
-				</a>
+				</Link>
 			</section>
 		</main>
 	)

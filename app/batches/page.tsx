@@ -284,7 +284,7 @@ function BatchesContent() {
           <h3 className="text-lg font-bold">Manage batch</h3>
           <div className="flex flex-row items-center">
             <label className="w-[150px]">Batch number</label>
-            <input readOnly {...editBatchForm.register("batchNumber")} value={Date.now()} type="text" className="input p-3 rounded-md w-full" />
+            <input readOnly {...editBatchForm.register("batchNumber")} type="text" className="input p-3 rounded-md w-full" />
           </div>
           <div className="flex flex-row items-center gap-2">
             <label className="w-[80px]">Supplier</label>

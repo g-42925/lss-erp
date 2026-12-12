@@ -2900,7 +2900,7 @@ export default function Debt() {
 
               <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-semibold text-gray-600">Tanggal Laporan Pajak</label>
+                  <label className="text-xs font-semibold text-gray-600">Tanggal Pembayaran</label>
                   <input
                     type="date"
                     className="input input-bordered input-sm w-full"
