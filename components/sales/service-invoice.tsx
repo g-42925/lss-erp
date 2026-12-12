@@ -13,7 +13,7 @@ import { useForm } from 'react-hook-form'
 import { useRef, useEffect, useState } from 'react'
 
 
-export default function Invoices() {
+export default function ServiceInvoiceView() {
   const loggedIn = useAuth((state) => state.loggedIn)
   const isSuperAdmin = useAuth((state) => state.isSuperAdmin)
   const masterAccountId = useAuth((state) => state.masterAccountId)
@@ -242,16 +242,9 @@ export default function Invoices() {
   }
 
   const sourceInvoices = searchResult.length > 0 ? searchResult : (getInvoicesFn.result || []);
-  const filteredInvoices = sourceInvoices.filter((s: any) => {
-    if (filterStatus !== "all") {
-      const isVoid = Boolean(s.void);
-      const isPaid = Boolean(s.paid);
 
-      if (filterStatus === "paid" && (!isPaid || isVoid)) return false;
-      if (filterStatus === "unpaid" && (isPaid || isVoid)) return false;
-      if (filterStatus === "void" && !isVoid) return false;
-    }
-
+  // Filter pencarian, produk, dan bulan — dipakai daftar tabel maupun total paid/unpaid.
+  function matchesScope(s: any) {
     if (searchQuery) {
       const customerName = s.order?.customCustomer ? s.order.customCustomer.name : s.order?.customer?.bussinessName;
       if (!customerName || !customerName.toLowerCase().includes(searchQuery.toLowerCase())) {
@@ -272,7 +265,26 @@ export default function Invoices() {
     if (isNaN(d.getTime())) return false;
     const invoiceMonth = String(d.getMonth() + 1);
     return invoiceMonth === selectedMonth;
+  }
+
+  const filteredInvoices = sourceInvoices.filter((s: any) => {
+    if (filterStatus !== "all") {
+      const isVoid = Boolean(s.void);
+      const isPaid = Boolean(s.paid);
+
+      if (filterStatus === "paid" && (!isPaid || isVoid)) return false;
+      if (filterStatus === "unpaid" && (isPaid || isVoid)) return false;
+      if (filterStatus === "void" && !isVoid) return false;
+    }
+
+    return matchesScope(s);
   });
+
+  const paidInvoices = sourceInvoices.filter((s: any) => !s.void && Boolean(s.paid) && matchesScope(s));
+  const unpaidInvoices = sourceInvoices.filter((s: any) => !s.void && !s.paid && matchesScope(s));
+  const invoiceAmount = (s: any) => Number(fTotal(s)) || 0;
+  const paidTotal = paidInvoices.reduce((sum: number, s: any) => sum + invoiceAmount(s), 0);
+  const unpaidTotal = unpaidInvoices.reduce((sum: number, s: any) => sum + invoiceAmount(s), 0);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -384,7 +396,7 @@ export default function Invoices() {
     })
     closeInvoiceFn.fn('', body, () => {
       // reload
-      window.location.href = '/sales/svc-invoice'
+      window.location.href = '/sales/invoice?type=service'
 
       // getInvoicesFn.reset(
       //   getInvoicesFn.result?.map((inv: any) =>
@@ -639,6 +651,26 @@ export default function Invoices() {
 
             </div>
           </div>
+          {!getInvoicesFn.loading && !getInvoicesFn.error && !getInvoicesFn.noResult && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="flex flex-col rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-700">
+                  Total Paid · {paidInvoices.length} invoice
+                </span>
+                <span className="text-xl font-semibold text-green-800">
+                  {paidTotal.toLocaleString("id-ID", { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+              <div className="flex flex-col rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-700">
+                  Total Unpaid · {unpaidInvoices.length} invoice
+                </span>
+                <span className="text-xl font-semibold text-amber-700">
+                  {unpaidTotal.toLocaleString("id-ID", { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+            </div>
+          )}
           {
             getInvoicesFn.loading
               ?

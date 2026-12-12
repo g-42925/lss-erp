@@ -302,7 +302,7 @@ export default function DashboardPage() {
                   value={Math.round(data.totalRevenue).toLocaleString("id-ID")}
                   gradient="bg-gradient-to-br from-violet-500 to-purple-600"
                   icon={<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-5 text-white"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>}
-                  linkHref="/sales/p-invoice"
+                  linkHref="/sales/invoice"
                 />
                 <KpiCard
                   label="Pengeluaran"
@@ -536,7 +536,7 @@ export default function DashboardPage() {
                   { label: "Quotation", icon: "📄", href: "/sales/quotation", color: "bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-100" },
                   { label: "Requisition", icon: "🛒", href: "/purchases", color: "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-100" },
                   { label: "Receiving", icon: "📥", href: "/warehouse/receiving", color: "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-100" },
-                  { label: "Invoice", icon: "🧾", href: "/sales/p-invoice", color: "bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-100" },
+                  { label: "Invoice", icon: "🧾", href: "/sales/invoice", color: "bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-100" },
                   { label: "Laporan P&L", icon: "📊", href: "/reports/profit-loss", color: "bg-pink-50 hover:bg-pink-100 text-pink-700 border-pink-100" },
                 ].map((l) => (
                   <Link

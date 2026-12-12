@@ -12,7 +12,7 @@ import TaxInvoiceModal from "@/components/TaxInvoiceModal";
 import { useForm } from 'react-hook-form'
 import { useRef, useEffect, useState, useCallback } from 'react'
 
-export default function Invoices() {
+export default function ProductInvoiceView({ showTitle = true }: { showTitle?: boolean }) {
   const loggedIn = useAuth((state) => state.loggedIn)
   const isSuperAdmin = useAuth((state) => state.isSuperAdmin)
   const masterAccountId = useAuth((state) => state.masterAccountId)
@@ -20,6 +20,8 @@ export default function Invoices() {
   const hasHydrated = useAuth((s) => s._hasHydrated)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResult, setSearchResult] = useState<any[]>([])
+  const [selectedProduct, setSelectedProduct] = useState<string>('')
+  const [selectedMonth, setSelectedMonth] = useState<string>('')
   const [customers, setCustomers] = useState<any[]>([])
   const [quotations, setQuotations] = useState<any[]>([])
   const [products, setProducts] = useState<any[]>([])
@@ -347,6 +349,26 @@ export default function Invoices() {
     }
   }, [masterAccountId])
 
+  const invoiceBase = searchQuery.length > 0 ? searchResult : (getInvoicesFn.result || [])
+  const scopedInvoices = invoiceBase.filter((s: any) => {
+    if (selectedProduct) {
+      const productId = String(s.variousItem ? '' : (s.product?._id || s.order?.product?._id || s.order?.productId || ''))
+      if (productId !== selectedProduct) return false
+    }
+
+    if (!selectedMonth) return true
+    if (!s.date) return false
+    const d = new Date(s.date)
+    if (isNaN(d.getTime())) return false
+    return String(d.getMonth() + 1) === selectedMonth
+  })
+
+  const invoiceValue = (s: any) => Number(s.order?.total || 0)
+  const paidInvoices = scopedInvoices.filter((s: any) => Boolean(s.paid))
+  const unpaidInvoices = scopedInvoices.filter((s: any) => !s.paid)
+  const paidTotal = paidInvoices.reduce((sum: number, s: any) => sum + invoiceValue(s), 0)
+  const unpaidTotal = unpaidInvoices.reduce((sum: number, s: any) => sum + invoiceValue(s), 0)
+
   return (
     <>
       <style jsx global>{`
@@ -381,11 +403,57 @@ export default function Invoices() {
       `}
       </style>
       <div className="h-full p-6 flex flex-col gap-3 print:hidden text-black">
-        <span className="page-title">Invoices</span>
+        {showTitle && <span className="page-title">Invoices</span>}
         <div className="bg-white rounded-md h-full border-t-4 border-blue-900 flex flex-col p-6 gap-6 relative">
           <div className="flex flex-row sm:flex-row gap-2 items-start sm:items-center">
             <input type="search" placeholder="Search" className="toolbar-search flex-1" value={searchQuery} onChange={search} />
+            <div className="flex flex-row flex-wrap gap-2 items-center ml-auto">
+              <select className="select select-sm select-bordered w-40" value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}>
+                <option value="">Semua Produk</option>
+                {(products || []).map((p: any) => (
+                  <option key={p._id} value={String(p._id)}>
+                    {p.productName}{p.variantName ? ` - ${p.variantName}` : ""}
+                  </option>
+                ))}
+              </select>
+              <select className="select select-sm select-bordered w-32" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)}>
+                <option value="">Semua</option>
+                <option value="1">Januari</option>
+                <option value="2">Februari</option>
+                <option value="3">Maret</option>
+                <option value="4">April</option>
+                <option value="5">Mei</option>
+                <option value="6">Juni</option>
+                <option value="7">Juli</option>
+                <option value="8">Agustus</option>
+                <option value="9">September</option>
+                <option value="10">Oktober</option>
+                <option value="11">November</option>
+                <option value="12">Desember</option>
+              </select>
+            </div>
           </div>
+
+          {!getInvoicesFn.loading && !getInvoicesFn.error && !getInvoicesFn.noResult && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="flex flex-col rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-700">
+                  Total Paid · {paidInvoices.length} invoice
+                </span>
+                <span className="text-xl font-semibold text-green-800">
+                  {paidTotal.toLocaleString('id-ID', { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+              <div className="flex flex-col rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-700">
+                  Total Unpaid · {unpaidInvoices.length} invoice
+                </span>
+                <span className="text-xl font-semibold text-amber-700">
+                  {unpaidTotal.toLocaleString('id-ID', { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+            </div>
+          )}
           {
             getInvoicesFn.loading
               ?
@@ -417,12 +485,12 @@ export default function Invoices() {
                       </thead>
                       <tbody className="text-center">
                         {
-                          (searchQuery.length > 0 ? searchResult : (getInvoicesFn?.result || [])).length === 0 && searchQuery.length > 0 ? (
+                          scopedInvoices.length === 0 ? (
                             <tr>
                               <td colSpan={9} className="py-4 text-gray-500">No results found</td>
                             </tr>
                           ) : (
-                            (searchQuery.length > 0 ? searchResult : (getInvoicesFn?.result || [])).map((s: any, index: number) => {
+                            scopedInvoices.map((s: any, index: number) => {
                               return (
                                 <tr key={index}>
                                   <td>{new Date(s.date).toLocaleDateString('id-ID')}</td>
@@ -502,7 +570,7 @@ export default function Invoices() {
                 </div>
           }
           <button className="bg-black text-white rounded-full p-3 absolute right-10 bottom-10">
-            <Link href="/sales/svc-invoice">
+            <Link href="/sales/invoice">
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-6">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
               </svg>

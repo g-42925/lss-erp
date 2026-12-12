@@ -37,8 +37,7 @@ const allFeatures = [
   { group: "Sales", name: "Order", link: "/sales/order" },
   { group: "Sales", name: "Service Order", link: "/sales/svc-order" },
   { group: "Sales", name: "Refund Log", link: "/sales/refund" },
-  { group: "Sales", name: "Invoice", link: "/sales/p-invoice" },
-  { group: "Sales", name: "Service Invoice", link: "/sales/svc-invoice" },
+  { group: "Sales", name: "Invoice", link: "/sales/invoice" },
   { group: "Sales", name: "Quotation", link: "/sales/quotation" },
   // Finance
   { group: "Finance", name: "Purchases Approval", link: "/finance/purchases" },
