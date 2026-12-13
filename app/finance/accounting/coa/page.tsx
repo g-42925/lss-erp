@@ -543,8 +543,8 @@ export default function CoaPage() {
                         }
                       }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${accountTypeFilter === item.key
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'text-gray-600 hover:bg-gray-100'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-gray-600 hover:bg-gray-100'
                         }`}
                     >
                       {item.label}
@@ -672,8 +672,8 @@ export default function CoaPage() {
                               </span>
                               {cf.source && (
                                 <span className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${cf.source === 'Sales Invoice'
-                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                    : 'bg-gray-50 text-gray-600 border-gray-200'
+                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  : 'bg-gray-50 text-gray-600 border-gray-200'
                                   }`}>
                                   {cf.source}
                                 </span>

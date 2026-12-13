@@ -263,13 +263,12 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             {/* Sales */}
             <ParentMenu
               label="Sales"
-              links={["/sales/items", "/sales/goods-quotation", "/sales/order", "/sales/svc-order", "/sales/refund", "/sales/invoice", "/sales/quotation", "/sales/service"]}
+              links={["/sales/items", "/sales/goods-quotation", "/sales/order", "/sales/refund", "/sales/invoice", "/sales/quotation", "/sales/service"]}
             >
               <SidebarItem href="/sales/items">Items</SidebarItem>
               <SidebarItem href="/sales/service">Service</SidebarItem>
               <SidebarItem href="/sales/goods-quotation">Quotation Barang</SidebarItem>
               <SidebarItem href="/sales/order">Order</SidebarItem>
-              <SidebarItem href="/sales/svc-order">Service Order</SidebarItem>
               <SidebarItem href="/sales/refund">Refund Log</SidebarItem>
               <SidebarItem href="/sales/invoice">Invoice</SidebarItem>
               <SidebarItem href="/sales/quotation">Quotation</SidebarItem>

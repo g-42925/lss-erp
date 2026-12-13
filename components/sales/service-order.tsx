@@ -18,10 +18,10 @@ import { AddCircleHalfDotIcon } from '@hugeicons/core-free-icons';
 import { ArrowLeftRightIcon } from '@hugeicons/core-free-icons';
 import { PercentCircleIcon } from '@hugeicons/core-free-icons';
 import { NumericFormat } from "react-number-format";
-import { buildDirectServiceOrderPayload } from "./orderPayload"
+import { buildDirectServiceOrderPayload } from "@/app/sales/svc-order/orderPayload"
 
 
-export default function XOrder() {
+export default function ServiceOrderView() {
   return (
     <Suspense fallback={<div>Loading...</div>}>
       <XOrderContent />
@@ -300,7 +300,7 @@ function XOrderContent() {
 
     activateInvoiceFn.fn('', JSON.stringify(params), (r) => {
       invoiceModalRef.current?.close()
-      window.location.href = '/sales/svc-order'
+      window.location.href = '/sales/order?type=service'
     })
   }
 
@@ -361,7 +361,7 @@ function XOrderContent() {
 
 
     addDirectServiceOrderFn.fn('', formData, (r) => {
-      window.location.href = '/sales/svc-order'
+      window.location.href = '/sales/order?type=service'
     })
   }
 
@@ -1009,9 +1009,9 @@ function XOrderContent() {
                     ? f === 'active'
                       ? 'bg-blue-900 text-white shadow'
                       : f === 'closed'
-                        ? 'bg-red-700 text-white shadow'
+                        ? 'bg-red-800 text-white shadow'
                         : 'bg-gray-800 text-white shadow'
-                    : 'text-gray-500 hover:text-gray-800'
+                    : 'text-gray-900 hover:text-black'
                     }`}
                 >
                   {f}

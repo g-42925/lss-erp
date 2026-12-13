@@ -18,15 +18,15 @@ import { AddCircleHalfDotIcon } from '@hugeicons/core-free-icons';
 import { ArrowLeftRightIcon } from '@hugeicons/core-free-icons';
 import BonFakturModal from '@/components/BonFakturModal';
 
-export default function Order() {
+export default function ProductOrderView({ showTitle = true }: { showTitle?: boolean }) {
   return (
     <Suspense fallback={<div>Loading...</div>}>
-      <OrderContent />
+      <OrderContent showTitle={showTitle} />
     </Suspense>
   )
 }
 
-function OrderContent() {
+function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
   const loggedIn = useAuth((state) => state.loggedIn)
   const isSuperAdmin = useAuth((state) => state.isSuperAdmin)
   const userId = useAuth((state) => state.userId)
@@ -1682,7 +1682,7 @@ function OrderContent() {
     (
       <>
         <div className="h-full p-3 md:p-6 flex flex-col gap-3 text-black print:hidden">
-          <span className="page-title">Product Order</span>
+          {showTitle && <span className="page-title">Product Order</span>}
           <div className="bg-white flex-1 min-h-0 overflow-y-auto border-t-4 border-blue-900 flex flex-col p-6 gap-6 relative">
             <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
               <span className="self-center">All order</span>
@@ -1708,7 +1708,7 @@ function OrderContent() {
                     size={24}
                   />
                 </button>
-                <Link href="/sales/svc-order" className="bg-black text-white rounded-full p-3 inline-flex items-center justify-center">
+                <Link href="/sales/order?type=service" className="bg-black text-white rounded-full p-3 inline-flex items-center justify-center">
                   <HugeiconsIcon icon={ArrowLeftRightIcon} color="white" size={24} />
                 </Link>
               </div>

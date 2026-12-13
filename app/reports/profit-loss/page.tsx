@@ -1,22 +1,68 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client"
 
-import React, { useState } from "react"
+import React, { useState, useEffect } from "react"
 import useAuth from "@/store/auth"
 import { useRouter } from "next/navigation"
 
 import * as XLSX from 'xlsx'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-type ProfitLossEntry = {
-  month: string
-  labaKotor: number
-  pengeluaran: number
-  pengeluaranDetail?: any[]
-  labaBersih: number
+type CoaItem = {
+  coaId: string
+  accountCode: string
+  accountName: string
+  category: 'Revenue' | 'Expense' | 'Asset' | 'Liability' | 'Equity'
+  months: Record<string, number>
+  total: number
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+type MonthlySelection = {
+  month: string
+  revenueCoaIds: string[]
+  expenseCoaIds: string[]
+}
+
+type ProfitLossSummary = {
+  year: number
+  revenueTotal: number
+  expenseTotal: number
+  netProfit: number
+  monthlyBreakdown: Array<{
+    month: string
+    labaKotor: number
+    pengeluaran: number
+    labaBersih: number
+    revenueCoaNames: string[]
+    expenseCoaNames: string[]
+  }>
+
+}
+
+type MonthTotals = {
+  revenue: Record<string, number>
+  expense: Record<string, number>
+}
+
+// ─── Konstanta ────────────────────────────────────────────────────────────────
+const MONTHS = [
+  { value: '01', label: 'Januari', num: 1 },
+  { value: '02', label: 'Februari', num: 2 },
+  { value: '03', label: 'Maret', num: 3 },
+  { value: '04', label: 'April', num: 4 },
+  { value: '05', label: 'Mei', num: 5 },
+  { value: '06', label: 'Juni', num: 6 },
+  { value: '07', label: 'Juli', num: 7 },
+  { value: '08', label: 'Agustus', num: 8 },
+  { value: '09', label: 'September', num: 9 },
+  { value: '10', label: 'Oktober', num: 10 },
+  { value: '11', label: 'November', num: 11 },
+  { value: '12', label: 'Desember', num: 12 },
+]
+
+function emptySelections(): MonthlySelection[] {
+  return MONTHS.map((m) => ({ month: m.value, revenueCoaIds: [], expenseCoaIds: [] }))
+}
+
 function fmtMoney(amount: number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -25,101 +71,150 @@ function fmtMoney(amount: number) {
   }).format(amount)
 }
 
-function thisMonthStr() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
-}
-
-function startOfYearStr() {
-  const now = new Date()
-  return `${now.getFullYear()}-01`
-}
-
-// ─── Main Page ────────────────────────────────────────────────────────────────
 export default function ProfitLossReportPage() {
   const router = useRouter()
   const hasHydrated = useAuth((s) => s._hasHydrated)
   const loggedIn = useAuth((s) => s.loggedIn)
   const masterAccountId = useAuth((s) => s.masterAccountId)
 
-  const [startDate, setStartDate] = useState(startOfYearStr())
-  const [endDate, setEndDate] = useState(thisMonthStr())
-  const [items, setItems] = useState<ProfitLossEntry[]>([])
+  const [targetYear, setTargetYear] = useState<string>(new Date().getFullYear().toString())
+  const [coaData, setCoaData] = useState<CoaItem[]>([])
+  const [selections, setSelections] = useState<MonthlySelection[]>(emptySelections)
   const [loading, setLoading] = useState(false)
   const [hasRun, setHasRun] = useState(false)
+  const [summary, setSummary] = useState<ProfitLossSummary | null>(null)
+  const [monthTotals, setMonthTotals] = useState<MonthTotals>({ revenue: {}, expense: {} })
+  const [error, setError] = useState<string | null>(null)
 
-  // Modal states
-  const [modalData, setModalData] = useState<{ month: string, details: any[] } | null>(null)
+  // ─── Auth guard (di effect, bukan saat render) ──────────────────────────────
+  useEffect(() => {
+    if (hasHydrated && !loggedIn) router.replace("/login")
+  }, [hasHydrated, loggedIn, router])
 
-  const openModal = (month: string, details?: any[]) => {
-    if (details && details.length > 0) {
-      setModalData({ month, details })
-    } else {
-      alert('Tidak ada rincian pengeluaran untuk bulan ini.')
-    }
-  }
+  // ─── Fetch COA Data dari API Manual ─────────────────────────────────────────
+  useEffect(() => {
+    if (!hasHydrated || !loggedIn || !masterAccountId) return
 
-  const closeModal = () => setModalData(null)
+    const controller = new AbortController()
 
-  // ─── Auth guard ─────────────────────────────────────────────────────────────
-  if (!hasHydrated) return null
-  if (!loggedIn) { router.push("/login"); return null }
+    async function fetchCoaData() {
+      setLoading(true)
+      setError(null)
+      try {
+        const params = new URLSearchParams({
+          id: masterAccountId as string,
+          year: targetYear
+        })
+        const res = await fetch(`/api/web/reports/profit-loss/manual?${params}`, {
+          signal: controller.signal,
+        })
+        const data = await res.json()
+        if (controller.signal.aborted) return
 
-  // ─── Fetch ───────────────────────────────────────────────────────────────────
-  async function runReport() {
-    setLoading(true)
-    setItems([])
-    try {
-      const params = new URLSearchParams({
-        id: masterAccountId,
-        startDate,
-        endDate
-      })
-      const res = await fetch(`/api/web/reports/profit-loss?${params}`)
-      const data = await res.json()
-      if (!data.error) {
-        setItems(data.result || [])
-        setHasRun(true)
-      } else {
-        alert(data.message || "Gagal memuat laporan")
+        if (!data.error && Array.isArray(data.result)) {
+          setCoaData(data.result)
+          setMonthTotals({
+            revenue: data.monthTotals?.revenue ?? {},
+            expense: data.monthTotals?.expense ?? {},
+          })
+        } else {
+          setCoaData([])
+          setError(data.message || "Gagal memuat data COA")
+        }
+      } catch (e: unknown) {
+        if (controller.signal.aborted) return
+        setCoaData([])
+        setError(e instanceof Error ? e.message : "Gagal memuat data COA")
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
       }
-    } catch (e: unknown) {
-      alert((e as Error).message)
-    } finally {
-      setLoading(false)
     }
+
+    fetchCoaData()
+
+    return () => controller.abort()
+  }, [targetYear, masterAccountId, hasHydrated, loggedIn])
+
+  // ─── Bentuk laporan dari pilihan user ───────────────────────────────────────
+  function calculateSummary() {
+    // Bulan yang tidak dipilih COA-nya tidak ikut masuk laporan
+    const filledMonths = MONTHS.filter((month) => {
+      const selection = selections[month.num - 1]
+      return selection.revenueCoaIds.length > 0 || selection.expenseCoaIds.length > 0
+    })
+
+    const monthlyBreakdown = filledMonths.map((month) => {
+      const selection = selections[month.num - 1]
+      const monthKey = `${targetYear}-${month.value}`
+
+      const revenueCoas = coaData.filter((c) => selection.revenueCoaIds.includes(c.coaId))
+      const expenseCoas = coaData.filter((c) => selection.expenseCoaIds.includes(c.coaId))
+
+      const directRevenue = revenueCoas.reduce((sum, c) => sum + (c.months[monthKey] ?? 0), 0)
+      const directExpense = expenseCoas.reduce((sum, c) => sum + (c.months[monthKey] ?? 0), 0)
+
+      // Kalau transaksi tidak menyebut COA tertentu, pakai total transaksi bulan itu
+      const revenueTotal = directRevenue !== 0
+        ? directRevenue
+        : (selection.revenueCoaIds.length > 0 ? monthTotals.revenue[monthKey] ?? 0 : 0)
+      const expenseTotal = directExpense !== 0
+        ? directExpense
+        : (selection.expenseCoaIds.length > 0 ? monthTotals.expense[monthKey] ?? 0 : 0)
+
+      return {
+        month: `${month.label} ${targetYear}`,
+        labaKotor: revenueTotal,
+        pengeluaran: expenseTotal,
+        labaBersih: revenueTotal - expenseTotal,
+        revenueCoaNames: revenueCoas.map((c) => c.accountName),
+        expenseCoaNames: expenseCoas.map((c) => c.accountName),
+      }
+    })
+
+    const revenueTotal = monthlyBreakdown.reduce((sum, m) => sum + m.labaKotor, 0)
+    const expenseTotal = monthlyBreakdown.reduce((sum, m) => sum + m.pengeluaran, 0)
+
+    setSummary({
+      year: Number(targetYear),
+      revenueTotal,
+      expenseTotal,
+      netProfit: revenueTotal - expenseTotal,
+      monthlyBreakdown,
+    })
+    setHasRun(true)
   }
 
-  // ─── Derived ─────────────────────────────────────────────────────────────────
-  const totals = items.reduce(
-    (acc, curr) => {
-      acc.labaKotor += curr.labaKotor
-      acc.pengeluaran += curr.pengeluaran
-      acc.labaBersih += curr.labaBersih
-      return acc
-    },
-    { labaKotor: 0, pengeluaran: 0, labaBersih: 0 }
-  )
-
+  // ─── Export to Excel ────────────────────────────────────────────────────────
   function toExcel() {
-    if (items.length === 0) return alert('Tidak ada data untuk diexport')
+    if (!summary || !summary.monthlyBreakdown.length) return alert('Tidak ada data untuk diexport')
 
-    const data = items.map(item => ({
-      'Bulan': item.month,
-      'Laba Kotor': fmtMoney(item.labaKotor),
-      'Pengeluaran': fmtMoney(item.pengeluaran),
-      'Laba Bersih': fmtMoney(item.labaBersih),
+    const data = summary.monthlyBreakdown.map((m) => ({
+      'Bulan': m.month,
+      'Laba Kotor (Revenue)': fmtMoney(m.labaKotor),
+      'Pengeluaran (Expense)': fmtMoney(m.pengeluaran),
+      'Laba Bersih': fmtMoney(m.labaBersih),
+      'COA Revenue': m.revenueCoaNames.join(', ') || '-',
+      'COA Expense': m.expenseCoaNames.join(', ') || '-',
     }))
 
     const worksheet = XLSX.utils.json_to_sheet(data)
     const workbook = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Profit & Loss")
-    XLSX.writeFile(workbook, `profit-loss-${thisMonthStr()}.xlsx`)
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Profit & Loss Interaktif")
+    XLSX.writeFile(workbook, `profit-loss-interaktif-${summary.year}.xlsx`)
   }
 
+  const availableRevenueCoa = coaData.filter((c) => c.category === 'Revenue')
+  const availableExpenseCoa = coaData.filter((c) => c.category === 'Expense')
+  const hasAnySelection = selections.some(
+    (s) => s.revenueCoaIds.length > 0 || s.expenseCoaIds.length > 0
+  )
+
   // ─── Render ───────────────────────────────────────────────────────────────────
+  if (!hasHydrated) return null
+  if (!loggedIn) return null
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-teal-50/30 to-blue-50/20 p-6">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-teal-50/30 to-blue-50/20 p-4 md:p-6">
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <div className="mb-6">
         <div className="flex items-center gap-3 mb-1">
@@ -129,183 +224,275 @@ export default function ProfitLossReportPage() {
             </svg>
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-800">Profit & Loss Report</h1>
-            <p className="text-sm text-slate-500">Laporan keuntungan dan kerugian bulanan perusahaan.</p>
+            <h1 className="text-xl font-bold text-slate-800 md:text-2xl">Profit &amp; Loss Interaktif</h1>
+            <p className="text-sm text-slate-600">Pilih COA per Bulan untuk membentuk laporan laba rugi</p>
           </div>
         </div>
       </div>
 
-      {/* ── Filters ─────────────────────────────────────────────────────────── */}
-      <div className="mb-6 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-slate-400">Filter Laporan</p>
-        <div className="flex flex-wrap items-end gap-4">
+      {/* ── Tahun Pilihan ─────────────────────────────────────────────────────── */}
+      <div className="mb-6 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm md:p-5">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-slate-500">Pilih Tahun</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <select
+            value={targetYear}
+            onChange={(e) => {
+              setTargetYear(e.target.value)
+              setSelections(emptySelections())
+              setSummary(null)
+              setHasRun(false)
+            }}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-teal-300"
+          >
+            <option value={new Date().getFullYear() - 2}>{new Date().getFullYear() - 2}</option>
+            <option value={new Date().getFullYear() - 1}>{new Date().getFullYear() - 1}</option>
+            <option value={new Date().getFullYear()}>{new Date().getFullYear()}</option>
+            <option value={new Date().getFullYear() + 1}>{new Date().getFullYear() + 1}</option>
+          </select>
 
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-slate-600">Bulan Mulai</label>
-            <input
-              type="month"
-              value={startDate}
-              onChange={e => setStartDate(e.target.value)}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-teal-300"
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-slate-600">Bulan Akhir</label>
-            <input
-              type="month"
-              value={endDate}
-              onChange={e => setEndDate(e.target.value)}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-teal-300"
-            />
-          </div>
-
-          <button onClick={runReport} disabled={loading} className="flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-200 transition-all hover:bg-teal-800 active:scale-95 disabled:opacity-60">
-            {loading ? <span className="loading loading-spinner loading-xs" /> : null}
-            Tampilkan Laporan
-          </button>
-          <button onClick={toExcel} disabled={loading} className="flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-200 transition-all hover:bg-teal-800 active:scale-95 disabled:opacity-60">
-            Export
-          </button>
+          {loading && (
+            <span className="flex items-center gap-2 text-sm text-slate-600">
+              <span className="loading loading-spinner loading-sm text-teal-600" />
+              Memuat data COA…
+            </span>
+          )}
         </div>
-      </div>
 
-      {/* ── Summary Cards ────────────────────────────────────────────────────── */}
-      {hasRun && !loading && (
-        <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
-          <SummaryCard label="Total Laba Kotor" value={fmtMoney(totals.labaKotor)} color="blue" icon="💰" />
-          <SummaryCard label="Total Pengeluaran" value={fmtMoney(totals.pengeluaran)} color="rose" icon="📉" />
-          <SummaryCard label="Total Laba Bersih" value={fmtMoney(totals.labaBersih)} color={totals.labaBersih >= 0 ? "emerald" : "rose"} icon="📈" />
-        </div>
-      )}
-
-      {/* ── Table Card ───────────────────────────────────────────────────────── */}
-      <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-28 gap-3">
-            <span className="loading loading-spinner loading-lg text-teal-600" />
-            <p className="text-sm text-slate-400">Menghitung profit dan loss…</p>
-          </div>
-        ) : !hasRun ? (
-          <div className="flex flex-col items-center justify-center py-28 text-slate-400 gap-2">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1" stroke="currentColor" className="size-16 text-slate-200 mb-2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 6a7.5 7.5 0 1 0 7.5 7.5h-7.5V6Z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0 0 13.5 3v7.5Z" />
-            </svg>
-            <p className="font-semibold">Pilih periode lalu klik <span className="text-teal-700">Tampilkan Laporan</span></p>
-          </div>
-        ) : items.length === 0 ? (
-          <div className="py-20 text-center text-slate-400 text-sm">Tidak ada data yang cocok.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3 text-left">Bulan</th>
-                  <th className="px-4 py-3 text-right">Laba Kotor</th>
-                  <th className="px-4 py-3 text-right">Pengeluaran</th>
-                  <th className="px-4 py-3 text-right">Laba Bersih</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {items.map((row) => (
-                  <tr key={row.month} className="hover:bg-slate-50 transition-colors">
-                    <td className="px-4 py-3.5 text-slate-800 font-medium whitespace-nowrap">{row.month}</td>
-                    <td className="px-4 py-3.5 text-right font-mono text-slate-800 text-xs">{fmtMoney(row.labaKotor)}</td>
-                    <td 
-                      className="px-4 py-3.5 text-right font-mono text-slate-800 text-xs cursor-pointer hover:text-teal-600 hover:underline"
-                      onClick={() => openModal(row.month, row.pengeluaranDetail)}
-                      title="Klik untuk melihat rincian pengeluaran"
-                    >
-                      {fmtMoney(row.pengeluaran)}
-                    </td>
-                    <td className={`px-4 py-3.5 text-right font-mono font-bold text-xs ${row.labaBersih >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {fmtMoney(row.labaBersih)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {error && (
+          <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {error}
+          </p>
         )}
       </div>
 
-      {/* ── Modal Rincian Pengeluaran ────────────────────────────────────────── */}
-      {modalData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <h3 className="font-bold text-slate-800 text-lg">Rincian Pengeluaran - {modalData.month}</h3>
-              <button onClick={closeModal} className="p-2 rounded-full hover:bg-slate-200 transition-colors text-slate-500">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
+      {/* ── Tahap 1: Formasi Pemilihan COA ────────────────────────────────────── */}
+      {!hasRun && (
+        <div className="mb-6 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm md:p-6">
+          <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-slate-500">Tahap 1: Pilih COA per Bulan</p>
+          <p className="mb-3 text-sm text-slate-600">
+            Untuk setiap bulan, pilih COA bertipe <span className="text-teal-700 font-semibold">Revenue</span> sebagai laba kotor
+            dan <span className="text-rose-700 font-semibold">Expense</span> sebagai pengeluaran.
+            Bisa memilih COA berbeda untuk setiap bulan.
+          </p>
+
+          {!loading && coaData.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-center">
+              <p className="text-sm font-medium text-slate-700">Belum ada data COA untuk tahun {targetYear}</p>
+              <p className="mt-1 text-xs text-slate-600">Tambahkan COA terlebih dahulu, lalu muat ulang halaman ini.</p>
             </div>
-            
-            {/* Modal Body (Scrollable) */}
-            <div className="p-6 overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-slate-400 border-b border-slate-200 text-xs uppercase tracking-wider">
-                    <th className="pb-3 font-semibold">Tanggal</th>
-                    <th className="pb-3 font-semibold">Sumber</th>
-                    <th className="pb-3 font-semibold">Keterangan</th>
-                    <th className="pb-3 font-semibold text-right">Nominal</th>
+          ) : (
+            <div className="space-y-4">
+              {MONTHS.map((month) => {
+                const selection = selections[month.num - 1]
+                const monthFilled = selection.revenueCoaIds.length > 0 || selection.expenseCoaIds.length > 0
+
+                return (
+                  <div key={month.value} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-medium text-slate-800">{month.label}</h4>
+                      <span className={`rounded px-2 py-1 text-xs font-semibold ${monthFilled ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-600'}`}>
+                        {monthFilled ? "Sudah Dipilih" : "Belum Dipilih"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {/* Revenue Section */}
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-widest text-teal-700">Revenue (Laba Kotor)</p>
+                        <div className="mt-2 space-y-2">
+                          {availableRevenueCoa.map((coa) => {
+                            const isSelected = selection.revenueCoaIds.includes(coa.coaId)
+                            return (
+                              <label key={coa.coaId} className="flex items-center gap-2 rounded border border-teal-200 bg-white px-3 py-2 transition-colors hover:border-teal-400">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => {
+                                    const newRevenueIds = isSelected
+                                      ? selection.revenueCoaIds.filter((id) => id !== coa.coaId)
+                                      : [...selection.revenueCoaIds, coa.coaId]
+                                    setSelections((prev) => {
+                                      const newSel = [...prev]
+                                      newSel[month.num - 1] = {
+                                        month: month.value,
+                                        revenueCoaIds: newRevenueIds,
+                                        expenseCoaIds: selection.expenseCoaIds.filter((id) => id !== coa.coaId),
+                                      }
+                                      return newSel
+                                    })
+                                  }}
+                                  className="size-4 shrink-0 rounded border-slate-300 accent-teal-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+                                />
+                                <span className="min-w-0 flex-1 break-words text-sm text-slate-700">
+                                  {coa.accountCode} - {coa.accountName}
+                                  {coa.total !== 0 && ` (${fmtMoney(coa.total)})`}
+                                </span>
+                              </label>
+                            )
+                          })}
+                          {availableRevenueCoa.length === 0 && <p className="text-xs text-slate-600">Tidak ada COA Revenue</p>}
+                        </div>
+                      </div>
+
+                      {/* Expense Section */}
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-widest text-rose-700">Expense (Pengeluaran)</p>
+                        <div className="mt-2 space-y-2">
+                          {availableExpenseCoa.map((coa) => {
+                            const isSelected = selection.expenseCoaIds.includes(coa.coaId)
+                            return (
+                              <label key={coa.coaId} className="flex items-center gap-2 rounded border border-rose-200 bg-white px-3 py-2 transition-colors hover:border-rose-400">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => {
+                                    const newExpenseIds = isSelected
+                                      ? selection.expenseCoaIds.filter((id) => id !== coa.coaId)
+                                      : [...selection.expenseCoaIds, coa.coaId]
+                                    setSelections((prev) => {
+                                      const newSel = [...prev]
+                                      newSel[month.num - 1] = {
+                                        month: month.value,
+                                        revenueCoaIds: selection.revenueCoaIds.filter((id) => id !== coa.coaId),
+                                        expenseCoaIds: newExpenseIds,
+                                      }
+                                      return newSel
+                                    })
+                                  }}
+                                  className="size-4 shrink-0 rounded border-slate-300 accent-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                                />
+                                <span className="min-w-0 flex-1 break-words text-sm text-slate-700">
+                                  {coa.accountCode} - {coa.accountName}
+                                  {coa.total !== 0 && ` (${fmtMoney(coa.total)})`}
+                                </span>
+                              </label>
+                            )
+                          })}
+                          {availableExpenseCoa.length === 0 && <p className="text-xs text-slate-600">Tidak ada COA Expense</p>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          <div className="mt-6 border-t border-slate-200 pt-6">
+            <button
+              onClick={calculateSummary}
+              disabled={loading || !hasAnySelection}
+              className="flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-200 transition-all hover:bg-teal-800 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? <span className="loading loading-spinner loading-xs" /> : null}
+              Bentuk Laporan &amp; Hitung
+            </button>
+            {!hasAnySelection && !loading && (
+              <p className="mt-2 text-xs text-slate-600">Pilih minimal satu COA untuk menghitung laporan.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Tahap 2: Hasil Laporan ────────────────────────────────────────────── */}
+      {hasRun && summary && (
+        <>
+          <div className="mb-6 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm md:p-6">
+            <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-slate-500">Hasil Laporan Profit &amp; Loss {summary.year}</p>
+
+            <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-widest text-slate-700">Total Laba Kotor</p>
+                <p className="mt-1 text-xl font-bold text-blue-950 md:text-2xl">{fmtMoney(summary.revenueTotal)}</p>
+              </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-widest text-slate-700">Total Pengeluaran</p>
+                <p className="mt-1 text-xl font-bold text-rose-950 md:text-2xl">{fmtMoney(summary.expenseTotal)}</p>
+              </div>
+            </div>
+
+            <div className={`rounded-xl border p-4 ${summary.netProfit >= 0 ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
+              <p className="text-xs font-semibold uppercase tracking-widest text-slate-700">Total Laba Bersih</p>
+              <p className={`mt-1 text-2xl font-bold md:text-3xl ${summary.netProfit >= 0 ? 'text-emerald-950' : 'text-rose-950'}`}>
+                {fmtMoney(summary.netProfit)}
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
+            {/* Tampilan HP: kartu per bulan */}
+            <div className="divide-y divide-slate-100 sm:hidden">
+              {summary.monthlyBreakdown.map((m) => (
+                <div key={m.month} className="p-4">
+                  <p className="font-semibold text-slate-800">{m.month}</p>
+                  <dl className="mt-2 space-y-1 text-xs">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-slate-700">Laba Kotor</dt>
+                      <dd className="font-mono text-slate-800">{fmtMoney(m.labaKotor)}</dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-slate-700">Pengeluaran</dt>
+                      <dd className="font-mono text-slate-800">{fmtMoney(m.pengeluaran)}</dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-slate-700">Laba Bersih</dt>
+                      <dd className={`font-mono font-bold ${m.labaBersih < 0 ? 'text-rose-700' : 'text-slate-800'}`}>{fmtMoney(m.labaBersih)}</dd>
+                    </div>
+                    <div className="pt-1">
+                      <dt className="text-slate-700">COA Revenue</dt>
+                      <dd className="break-words text-teal-700">{m.revenueCoaNames.join(', ') || "-"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-700">COA Expense</dt>
+                      <dd className="break-words text-rose-700">{m.expenseCoaNames.join(', ') || "-"}</dd>
+                    </div>
+                  </dl>
+                </div>
+              ))}
+            </div>
+
+            {/* Tampilan tablet/desktop: tabel */}
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-700">
+                  <tr>
+                    <th className="px-4 py-3 text-left">Bulan</th>
+                    <th className="px-4 py-3 text-right">Laba Kotor</th>
+                    <th className="px-4 py-3 text-right">Pengeluaran</th>
+                    <th className="px-4 py-3 text-right">Laba Bersih</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {modalData.details.map((detail, idx) => (
-                    <tr key={idx} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50">
-                      <td className="py-3 text-slate-600 whitespace-nowrap">{new Date(detail.date).toLocaleDateString("id-ID")}</td>
-                      <td className="py-3 text-slate-600">
-                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-                          {detail.source}
-                        </span>
+                <tbody className="divide-y divide-slate-100">
+                  {summary.monthlyBreakdown.map((m) => (
+                    <tr key={m.month} className="transition-colors hover:bg-slate-50">
+                      <td className="whitespace-nowrap px-4 py-3.5 font-medium text-slate-800">{m.month}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs text-slate-800">{fmtMoney(m.labaKotor)}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs text-slate-800">{fmtMoney(m.pengeluaran)}</td>
+                      <td className={`whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs font-bold ${m.labaBersih < 0 ? 'text-rose-700' : 'text-slate-800'}`}>
+                        {fmtMoney(m.labaBersih)}
                       </td>
-                      <td className="py-3 text-slate-600 max-w-[300px] truncate" title={detail.description}>{detail.description || '-'}</td>
-                      <td className="py-3 text-right font-mono text-slate-800 font-medium">{fmtMoney(detail.amount)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            
-            {/* Modal Footer */}
-            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end">
-              <button onClick={closeModal} className="px-5 py-2.5 bg-white border border-slate-200 text-slate-700 text-sm font-semibold rounded-xl hover:bg-slate-50 transition-colors shadow-sm">
-                Tutup
-              </button>
-            </div>
           </div>
-        </div>
+
+          {/* Tombol Export */}
+          <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-6">
+            <button onClick={toExcel} disabled={loading} className="flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-200 transition-all hover:bg-teal-800 active:scale-95 disabled:opacity-60">
+              {loading ? <span className="loading loading-spinner loading-xs" /> : null}
+              Export ke Excel
+            </button>
+            <button
+              onClick={() => { setHasRun(false); setSummary(null) }}
+              className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:text-slate-900"
+            >
+              Ubah Pilihan
+            </button>
+          </div>
+        </>
       )}
-    </div>
-  )
-}
-
-// ─── Summary Card Component ───────────────────────────────────────────────────
-function SummaryCard({ label, value, color, icon }: {
-  label: string
-  value: string | number
-  color: 'emerald' | 'rose' | 'amber' | 'violet' | 'blue' | 'teal'
-  icon?: string
-}) {
-  const colorMap = {
-    emerald: "border-emerald-100 bg-emerald-50 text-emerald-700",
-    rose: "border-rose-100 bg-rose-50 text-rose-700",
-    amber: "border-amber-100 bg-amber-50 text-amber-700",
-    violet: "border-violet-100 bg-violet-50 text-violet-700",
-    blue: "border-blue-100 bg-blue-50 text-blue-700",
-    teal: "border-teal-100 bg-teal-50 text-teal-700",
-  }
-
-  return (
-    <div className={`rounded-2xl border p-5 shadow-sm ${colorMap[color]}`}>
-      <p className="mb-1 text-[11px] font-semibold uppercase tracking-widest opacity-70">
-        {icon && <span className="mr-1">{icon}</span>}{label}
-      </p>
-      <p className="text-xl sm:text-2xl font-bold truncate" title={String(value)}>{value}</p>
     </div>
   )
 }

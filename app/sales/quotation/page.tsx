@@ -250,7 +250,7 @@ function QuotationListContent() {
 
     if (!quo.priceOptions || quo.priceOptions.length <= 1) {
       router.push(
-        `/sales/svc-order?qNumber=${quo.quotationNumber}&optIndex=0`
+        `/sales/order?type=service&qNumber=${quo.quotationNumber}&optIndex=0`
       )
     } else {
       setSoTargetQuo(quo)
@@ -262,7 +262,7 @@ function QuotationListContent() {
     if (soTargetQuo) {
       setSoModalOpen(false)
       router.push(
-        `/sales/svc-order?qNumber=${soTargetQuo.quotationNumber}&optIndex=${index}`
+        `/sales/order?type=service&qNumber=${soTargetQuo.quotationNumber}&optIndex=${index}`
       )
     }
   }

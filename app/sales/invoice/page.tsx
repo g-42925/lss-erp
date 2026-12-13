@@ -13,7 +13,13 @@ function InvoiceTabs() {
 
   function changeType(next: "product" | "service") {
     setInvoiceType(next)
-    window.history.replaceState(null, "", next === "service" ? "/sales/invoice?type=service" : "/sales/invoice")
+
+    const params = new URLSearchParams(window.location.search)
+    if (next === "service") params.set("type", "service")
+    else params.delete("type")
+
+    const query = params.toString()
+    window.history.replaceState(null, "", query ? `/sales/invoice?${query}` : "/sales/invoice")
   }
 
   return (
