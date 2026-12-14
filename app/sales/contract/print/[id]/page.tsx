@@ -497,28 +497,36 @@ export default function PrintContract({
             contractNumber={contract.contractNumber}
           />
 
-          <div className="flex-1 flex flex-col items-center justify-between py-10 text-center">
-            <h2 className="text-base font-bold underline uppercase tracking-wide text-gray-900">
+          <div className="flex-1 flex flex-col items-center pt-[9mm] text-center">
+            <h2 className="text-base font-bold underline uppercase tracking-wide text-gray-900 shrink-0">
               {coverTitle}
             </h2>
 
-            <div className="flex flex-col items-center justify-center space-y-10 my-auto">
-              <p className="text-base font-bold underline text-gray-900">
-                {creatorCompanyName}
-              </p>
+            <div style={{ flex: "44 1 0" }} aria-hidden="true" />
 
-              <p className="text-sm font-medium text-gray-800">dengan</p>
+            <p className="text-base font-bold underline text-gray-900 shrink-0">
+              {creatorCompanyName}
+            </p>
 
-              <p className="text-base font-bold underline text-gray-900">
-                {secondPartyName}
-              </p>
+            <div style={{ flex: "32 1 0" }} aria-hidden="true" />
 
-              <p className="text-base font-bold text-gray-900 pt-2">
-                {startMonthYear}
-              </p>
-            </div>
+            <p className="text-sm font-medium text-gray-800 shrink-0">dengan</p>
 
-            <p className="text-xs font-bold tracking-wider uppercase text-gray-900">
+            <div style={{ flex: "31 1 0" }} aria-hidden="true" />
+
+            <p className="text-base font-bold underline text-gray-900 shrink-0">
+              {secondPartyName}
+            </p>
+
+            <div style={{ flex: "31.5 1 0" }} aria-hidden="true" />
+
+            <p className="text-base font-bold text-gray-900 shrink-0">
+              {startMonthYear}
+            </p>
+
+            <div style={{ flex: "37 1 0" }} aria-hidden="true" />
+
+            <p className="text-xs font-bold tracking-wider uppercase text-gray-900 shrink-0 pb-[10mm]">
               CLIENT CONFIDENTIAL
             </p>
           </div>
