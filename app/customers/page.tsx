@@ -207,17 +207,17 @@ export default function Customers() {
 
     editCustomerForm.reset({
       _id: customer._id,
-      bussinessName: customer.bussinessName,
-      companyName: customer.companyName,
-      taxType: customer.taxType,
-      taxNumber: customer.taxNumber,
-      mobile: customer.mobile,
-      address: customer.address,
-      district: customer.district,
-      city: customer.city,
-      province: customer.province,
-      village: customer.village,
-      active: customer.active
+      bussinessName: customer.bussinessName ?? '',
+      companyName: customer.companyName ?? '',
+      taxType: customer.taxType ?? '',
+      taxNumber: customer.taxNumber ?? '',
+      mobile: customer.mobile ?? '',
+      address: customer.address ?? '',
+      district: customer.district ?? '',
+      city: customer.city ?? '',
+      province: customer.province ?? '',
+      village: customer.village ?? '',
+      active: customer.active ?? 'yes'
     })
 
     editRef.current?.show()
