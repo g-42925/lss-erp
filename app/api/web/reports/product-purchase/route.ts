@@ -3,15 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 
 import Purchase from '@/models/Purchase';
 import Companie from '@/models/Companie';
-import Product from '@/models/Product';
-import Supplier from '@/models/Supplier';
-import Vendor from '@/models/Vendor';
-
-type LeanItem = {
-  productId?: { productName?: string };
-  quantity?: number;
-  finalPrice?: number;
-};
 
 type ReportRow = {
   id: string;
@@ -22,6 +13,19 @@ type ReportRow = {
   qty: number;
   subTotal: number;
   status: string;
+};
+
+type AggRow = {
+  _id: { toString(): string };
+  purchaseOrderNumber?: string;
+  date?: Date;
+  status?: string;
+  customSupplier?: string;
+  productName?: string;
+  qty?: number;
+  subTotal?: number;
+  supplier?: { bussinessName?: string; name?: string };
+  vendor?: { name?: string };
 };
 
 export async function GET(request: NextRequest) {
@@ -49,73 +53,163 @@ export async function GET(request: NextRequest) {
     startDate.setHours(0, 0, 0, 0);
     endDate.setHours(23, 59, 59, 999);
 
-    const purchases = await Purchase.find({
-      companyId: company._id,
-      purchaseType: 'product',
-      date: { $gte: startDate, $lte: endDate },
-    })
-      .populate({ path: 'productId', model: Product, select: 'productName category' })
-      .populate({ path: 'items.productId', model: Product, select: 'productName category' })
-      .populate({ path: 'supplierId', model: Supplier, select: 'bussinessName name' })
-      .populate({ path: 'vendorId', model: Vendor, select: 'name' })
-      .sort({ date: -1 })
-      .lean();
+    // ── Satu baris per item pembelian ──
+    // Pembelian di aplikasi ini tersimpan sebagai purchaseType 'procurement'
+    // (barang inventory) maupun 'product' (data lama), jadi keduanya diambil.
+    // Nama produk bisa berasal dari koleksi products (barang jual) atau
+    // invitems (barang inventory), tergantung item yang dibeli.
+    const rows = await Purchase.aggregate<AggRow>([
+      {
+        $match: {
+          companyId: company._id,
+          purchaseType: { $in: ['product', 'procurement'] },
+          date: { $gte: startDate, $lte: endDate },
+        },
+      },
+      { $sort: { date: -1, _id: -1 } },
+      {
+        // Transaksi multi-item punya items[]; transaksi lama hanya punya
+        // productId/quantity/finalPrice di level dokumen.
+        $addFields: {
+          _rows: {
+            $cond: [
+              { $gt: [{ $size: { $ifNull: ['$items', []] } }, 0] },
+              '$items',
+              [{
+                productId: '$productId',
+                quantity: '$quantity',
+                finalPrice: '$finalPrice',
+                pricePerUnit: '$pricePerUnit',
+                estimatedPrice: '$estimatedPrice',
+              }],
+            ],
+          },
+        },
+      },
+      { $unwind: '$_rows' },
+      {
+        $lookup: {
+          from: 'products',
+          let: { pid: { $ifNull: ['$_rows.productId', null] } },
+          pipeline: [
+            { $match: { $expr: { $eq: ['$_id', '$$pid'] } } },
+            { $project: { _id: 0, name: '$productName' } },
+          ],
+          as: '_product',
+        },
+      },
+      {
+        $lookup: {
+          from: 'invitems',
+          let: { pid: { $ifNull: ['$_rows.productId', null] } },
+          pipeline: [
+            { $match: { $expr: { $eq: ['$_id', '$$pid'] } } },
+            { $project: { _id: 0, name: 1 } },
+          ],
+          as: '_invitem',
+        },
+      },
+      {
+        $lookup: {
+          from: 'suppliers',
+          let: { sid: { $ifNull: ['$supplierId', null] } },
+          pipeline: [
+            { $match: { $expr: { $eq: ['$_id', '$$sid'] } } },
+            { $project: { _id: 0, bussinessName: 1, name: 1 } },
+          ],
+          as: '_supplier',
+        },
+      },
+      {
+        $lookup: {
+          from: 'vendors',
+          let: { vid: { $ifNull: ['$vendorId', null] } },
+          pipeline: [
+            { $match: { $expr: { $eq: ['$_id', '$$vid'] } } },
+            { $project: { _id: 0, name: 1 } },
+          ],
+          as: '_vendor',
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          purchaseOrderNumber: 1,
+          date: 1,
+          status: { $ifNull: ['$status', 'requested'] },
+          customSupplier: 1,
+          productName: {
+            $ifNull: [
+              { $arrayElemAt: ['$_product.name', 0] },
+              { $arrayElemAt: ['$_invitem.name', 0] },
+            ],
+          },
+          qty: { $ifNull: ['$_rows.quantity', 0] },
+          // finalPrice bisa 0/kosong kalau transaksi belum difinalisasi;
+          // pakai harga satuan × qty, lalu estimatedPrice untuk transaksi lama.
+          subTotal: {
+            $let: {
+              vars: {
+                fp: { $ifNull: ['$_rows.finalPrice', 0] },
+                qty: { $ifNull: ['$_rows.quantity', 0] },
+                unit: { $ifNull: ['$_rows.pricePerUnit', 0] },
+                est: { $ifNull: ['$_rows.estimatedPrice', 0] },
+              },
+              in: {
+                $cond: [
+                  { $gt: ['$$fp', 0] },
+                  '$$fp',
+                  {
+                    $cond: [
+                      { $gt: [{ $multiply: ['$$unit', '$$qty'] }, 0] },
+                      { $multiply: ['$$unit', '$$qty'] },
+                      '$$est',
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          supplier: { $arrayElemAt: ['$_supplier', 0] },
+          vendor: { $arrayElemAt: ['$_vendor', 0] },
+        },
+      },
+    ]);
 
     const reportData: ReportRow[] = [];
     const summary: Record<string, { qty: number, subTotal: number }> = {};
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    for (const purchase of purchases as any[]) {
+    rows.forEach((row, index) => {
       let partnerName = 'Unknown Supplier';
-      if (purchase.supplierId?.bussinessName) {
-        partnerName = purchase.supplierId.bussinessName;
-      } else if (purchase.supplierId?.name) {
-        partnerName = purchase.supplierId.name;
-      } else if (purchase.vendorId?.name) {
-        partnerName = purchase.vendorId.name;
-      } else if (purchase.customSupplier) {
-        partnerName = purchase.customSupplier;
+      if (row.supplier?.bussinessName) {
+        partnerName = row.supplier.bussinessName;
+      } else if (row.supplier?.name) {
+        partnerName = row.supplier.name;
+      } else if (row.vendor?.name) {
+        partnerName = row.vendor.name;
+      } else if (row.customSupplier) {
+        partnerName = row.customSupplier;
       }
 
-      const rowDate = purchase.date ? new Date(purchase.date) : new Date();
-      const status = purchase.status || 'requested';
+      const productName = row.productName || 'Unknown Product';
+      const qty = Number(row.qty) || 0;
+      const subTotal = Number(row.subTotal) || 0;
 
-      // ── Satu baris per item; transaksi multi-item punya items[], transaksi
-      //    lama hanya punya productId/quantity/finalPrice di level dokumen.
-      const items = Array.isArray(purchase.items) && purchase.items.length > 0
-        ? purchase.items.map((it: LeanItem) => ({
-            productName: it.productId?.productName || 'Unknown Product',
-            qty: Number(it.quantity) || 0,
-            subTotal: Number(it.finalPrice) || 0,
-          }))
-        : [{
-            productName: purchase.productId?.productName || 'Unknown Product',
-            qty: Number(purchase.quantity) || 0,
-            // finalPrice bisa kosong kalau belum ordered, pakai estimatedPrice
-            subTotal: Number(
-              purchase.finalPrice !== undefined && purchase.finalPrice !== null
-                ? purchase.finalPrice
-                : (purchase.estimatedPrice || 0)
-            ),
-          }];
+      if (!summary[productName]) summary[productName] = { qty: 0, subTotal: 0 };
+      summary[productName].qty += qty;
+      summary[productName].subTotal += subTotal;
 
-      items.forEach((item: { productName: string, qty: number, subTotal: number }, index: number) => {
-        if (!summary[item.productName]) summary[item.productName] = { qty: 0, subTotal: 0 };
-        summary[item.productName].qty += item.qty;
-        summary[item.productName].subTotal += item.subTotal;
-
-        reportData.push({
-          id: `${purchase._id.toString()}-${index}`,
-          transactionNumber: purchase.purchaseOrderNumber || '—',
-          date: rowDate,
-          supplierName: partnerName,
-          productName: item.productName,
-          qty: item.qty,
-          subTotal: item.subTotal,
-          status,
-        });
+      reportData.push({
+        id: `${row._id.toString()}-${index}`,
+        transactionNumber: row.purchaseOrderNumber || '—',
+        date: row.date ? new Date(row.date) : new Date(),
+        supplierName: partnerName,
+        productName,
+        qty,
+        subTotal,
+        status: row.status || 'requested',
       });
-    }
+    });
 
     return NextResponse.json({
       noResult: false,
