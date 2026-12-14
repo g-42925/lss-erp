@@ -40,7 +40,7 @@ export default function CoaPage() {
   const [savingCashflows, setSavingCashflows] = useState(false)
   const [selectedCashflowIds, setSelectedCashflowIds] = useState<string[]>([])
   const [cashflowSearch, setCashflowSearch] = useState("")
-  const [cashflowFilter, setCashflowFilter] = useState<'all' | 'in' | 'out' | 'selected' | 'unassigned'>('all')
+  const [cashflowFilter, setCashflowFilter] = useState<'all' | 'in' | 'out' | 'initial' | 'selected' | 'unassigned'>('all')
   const [accountTypeFilter, setAccountTypeFilter] = useState<'all' | 'Cash' | 'Bank'>('all')
   const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>("")
   const [cashflowYear, setCashflowYear] = useState<string>("")
@@ -209,6 +209,7 @@ export default function CoaPage() {
 
     if (cashflowFilter === 'in' && cf.type !== 'in') return false
     if (cashflowFilter === 'out' && cf.type !== 'out') return false
+    if (cashflowFilter === 'initial' && cf.type !== 'initial') return false
     const key = cf.selectionKey || cf._id
     if (cashflowFilter === 'selected' && !selectedCashflowIds.includes(key)) return false
     if (cashflowFilter === 'unassigned' && cf.coaId !== null) return false
@@ -612,6 +613,7 @@ export default function CoaPage() {
                   { key: 'unassigned', label: 'Belum Ada COA' },
                   { key: 'in', label: 'Masuk (In)' },
                   { key: 'out', label: 'Keluar (Out)' },
+                  { key: 'initial', label: 'Saldo Awal (Initial)' },
                 ].map((tab) => (
                   <button
                     key={tab.key}
@@ -668,7 +670,7 @@ export default function CoaPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={`px-2 py-0.5 text-[11px] font-bold uppercase rounded-full border ${typeBadge}`}>
-                                {cf.type}
+                                {cf.type === 'initial' ? 'Saldo Awal' : cf.type}
                               </span>
                               {cf.source && (
                                 <span className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${cf.source === 'Sales Invoice'
