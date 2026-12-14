@@ -600,7 +600,7 @@ export default function Receiving() {
                 className={`tab ${purchaseType === "product" ? "tab-active bg-blue-900 text-white" : ""}`}
                 onClick={() => setPurchaseType("product")}
               >
-                Sell
+                Goods
               </button>
 
               <button
@@ -608,7 +608,7 @@ export default function Receiving() {
                 className={`tab ${purchaseType === "procurement" ? "tab-active bg-blue-900 text-white" : ""}`}
                 onClick={() => setPurchaseType("procurement")}
               >
-                Procurement
+                Own Usage
               </button>
             </div>
 
