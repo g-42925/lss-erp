@@ -1479,8 +1479,20 @@ function XOrderContent() {
             </select>
           </div>
 
-          <input type="hidden" {...editOrderForm.register("periodStart")} />
-          <input type="hidden" {...editOrderForm.register("periodEnd")} />
+          <div className="flex flex-row items-center gap-3">
+            <label className="w-[110px] text-sm font-medium">Contract Start</label>
+            <label className="input flex-1">
+              <input {...editOrderForm.register("periodStart")} type="date" />
+            </label>
+          </div>
+
+          <div className="flex flex-row items-center gap-3">
+            <label className="w-[110px] text-sm font-medium">Contract End</label>
+            <label className="input flex-1">
+              <input {...editOrderForm.register("periodEnd")} type="date" />
+            </label>
+          </div>
+
           <input type="hidden" {...editOrderForm.register("frequency")} />
           <input type="hidden" {...editOrderForm.register("qty")} />
           <input type="hidden" {...editOrderForm.register("range")} />

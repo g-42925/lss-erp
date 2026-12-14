@@ -98,7 +98,13 @@ export default function CashflowReportPage() {
 
 	const [selectedReference, setSelectedReference] = useState('');
 	const [search, setSearch] = useState('');
-	const [inlineSavingId, setInlineSavingId] = useState<string | null>(null);
+
+	// Modal kaitkan voucher
+	const [voucherPickerTx, setVoucherPickerTx] = useState<CashflowTransaction | null>(null);
+	const [voucherPickerId, setVoucherPickerId] = useState('');
+	const [voucherPickerSearch, setVoucherPickerSearch] = useState('');
+	const [voucherSaving, setVoucherSaving] = useState(false);
+	const [voucherError, setVoucherError] = useState('');
 
 	// Modal Add state
 	const [showModal, setShowModal] = useState(false);
@@ -439,23 +445,45 @@ export default function CashflowReportPage() {
 		}
 	};
 
-	const handleInlineVoucherChange = async (t: CashflowTransaction, voucherId: string) => {
-		setInlineSavingId(t._id);
+	// Entri yang benar-benar dokumen Cashflow (bisa dikaitkan ke voucher dari halaman ini)
+	const isCashflowEntry = (t: CashflowTransaction) =>
+		(t.source === 'Manual Entry' || t.source === 'Purchase Payment' || t.source === 'Refund')
+		&& (t.type === 'in' || t.type === 'out');
+
+	const voucherOptions = (t: CashflowTransaction) => {
+		const list = mode === 'cash' ? cashVouchers : bankVouchers;
+		return list
+			.filter((v: any) => v.type === t.type)
+			.sort((a: any, b: any) => String(b.voucherNumber).localeCompare(String(a.voucherNumber), 'id', { numeric: true }));
+	};
+
+	const openVoucherPicker = (t: CashflowTransaction) => {
+		setVoucherPickerTx(t);
+		setVoucherPickerId(resolveVoucherRef(t)?.id || '');
+		setVoucherPickerSearch('');
+		setVoucherError('');
+	};
+
+	const handleVoucherLink = async (t: CashflowTransaction, voucherId: string) => {
+		setVoucherSaving(true);
+		setVoucherError('');
 		try {
-			const field = mode === 'cash' ? 'cashVoucherId' : 'bankVoucherId';
-			const res = await fetch('/api/web/finance/reports/cashflow', {
-				method: 'PUT',
+			const res = await fetch('/api/web/finance/reports/cashflow/voucher-link', {
+				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ id: t._id, [field]: voucherId || null }),
+				body: JSON.stringify({ masterAccountId, cashflowId: t._id, voucherId: voucherId || null }),
 			});
 			const json = await res.json();
-			if (!json.error) fetchCashflow();
-		}
-		catch (e) {
-			console.log(e);
-		}
-		finally {
-			setInlineSavingId(null);
+			if (json.error) {
+				setVoucherError(json.message || 'Gagal menyimpan kaitan voucher');
+				return;
+			}
+			setVoucherPickerTx(null);
+			await Promise.all([fetchCashflow(), fetchVouchers()]);
+		} catch (e) {
+			setVoucherError(e instanceof Error ? e.message : 'Gagal menyimpan kaitan voucher');
+		} finally {
+			setVoucherSaving(false);
 		}
 	};
 
@@ -1126,8 +1154,25 @@ export default function CashflowReportPage() {
 												</td>
 												<td className="p-3.5 text-right">
 													<div className="flex items-center justify-end gap-1.5">
+														{/* Kaitkan Voucher button */}
+														{isCashflowEntry(t) && (
+															<button
+																type="button"
+																title={resolveVoucherRef(t) ? 'Ganti Voucher' : 'Kaitkan Voucher'}
+																aria-label={resolveVoucherRef(t) ? 'Ganti Voucher' : 'Kaitkan Voucher'}
+																onClick={() => openVoucherPicker(t)}
+																className={`btn btn-sm btn-ghost btn-circle transition-colors ${resolveVoucherRef(t)
+																	? 'text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700'
+																	: 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+																	}`}
+															>
+																<svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																	<path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 010 5.656l-3 3a4 4 0 01-5.656-5.656l1.5-1.5m5.656-5.656l1.5-1.5a4 4 0 015.656 5.656l-3 3a4 4 0 01-5.656 0" />
+																</svg>
+															</button>
+														)}
 														{/* Print Voucher button */}
-														{t.source !== 'Manual Entry' && (t.voucherId || t.bankVoucherId || t.cashVoucherId) && (
+														{(t.voucherId || t.bankVoucherId || t.cashVoucherId) && (
 															<button
 																type="button"
 																title="Print Voucher"
@@ -1168,6 +1213,18 @@ export default function CashflowReportPage() {
 																			</button>
 																		</li>
 																	)}
+																	<li>
+																		<button
+																			type="button"
+																			onClick={() => openVoucherPicker(t)}
+																			className="text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2"
+																		>
+																			<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																				<path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 010 5.656l-3 3a4 4 0 01-5.656-5.656l1.5-1.5m5.656-5.656l1.5-1.5a4 4 0 015.656 5.656l-3 3a4 4 0 01-5.656 0" />
+																			</svg>
+																			{resolveVoucherRef(t) ? 'Ganti Voucher' : 'Kaitkan Voucher'}
+																		</button>
+																	</li>
 																	<li>
 																		<button
 																			type="button"
@@ -2190,6 +2247,142 @@ export default function CashflowReportPage() {
 					)}
 				</div>
 			</div>
+
+			{/* Modal Kaitkan Voucher */}
+			{voucherPickerTx && (() => {
+				const linkedId = resolveVoucherRef(voucherPickerTx)?.id || '';
+				const options = voucherOptions(voucherPickerTx);
+				const q = voucherPickerSearch.trim().toLowerCase();
+				const filtered = q
+					? options.filter((v: any) => `${v.voucherNumber || ''} ${v.contactName || ''} ${v.description || ''}`.toLowerCase().includes(q))
+					: options;
+				const voucherTotal = (v: any) =>
+					(v.items || []).reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0);
+				return (
+					<div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/40 backdrop-blur-sm">
+						<div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl border border-slate-100 flex flex-col max-h-[90vh]">
+							{/* Header */}
+							<div className="px-4 py-3 border-b border-emerald-100 bg-emerald-50/60 flex items-start justify-between gap-2 shrink-0 rounded-t-2xl">
+								<div className="min-w-0">
+									<h3 className="text-sm font-bold text-slate-800">
+										{linkedId ? 'Ganti Voucher' : 'Kaitkan Voucher'}
+									</h3>
+									<p className="text-[11px] text-slate-500 truncate">
+										{voucherPickerTx.reference} · {IDR(voucherPickerTx.amount)} · {voucherPickerTx.type === 'in' ? 'IN' : 'OUT'}
+									</p>
+								</div>
+								<button
+									type="button"
+									onClick={() => setVoucherPickerTx(null)}
+									disabled={voucherSaving}
+									aria-label="Tutup"
+									className="btn btn-sm btn-ghost btn-circle text-slate-400 hover:text-slate-600 disabled:opacity-50"
+								>
+									<svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+										<path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+									</svg>
+								</button>
+							</div>
+
+							{/* Body */}
+							<div className="p-4 overflow-y-auto space-y-3">
+								<input
+									type="text"
+									value={voucherPickerSearch}
+									onChange={(e) => setVoucherPickerSearch(e.target.value)}
+									placeholder="Cari nomor voucher atau nama..."
+									className="input input-bordered input-sm w-full rounded-xl"
+								/>
+
+								<div className="space-y-2">
+									<button
+										type="button"
+										onClick={() => setVoucherPickerId('')}
+										className={`w-full text-left rounded-xl border p-3 transition-colors ${voucherPickerId === ''
+											? 'border-slate-400 bg-slate-50 ring-1 ring-slate-400'
+											: 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+											}`}
+									>
+										<p className="text-xs font-semibold text-slate-600">Tanpa voucher</p>
+										<p className="text-[10px] text-slate-400">Lepas kaitan voucher dari entri ini</p>
+									</button>
+
+									{options.length === 0 ? (
+										<div className="rounded-xl border border-dashed border-slate-200 p-6 text-center">
+											<p className="text-xs font-medium text-slate-500">
+												Belum ada voucher {mode === 'cash' ? 'kas' : 'bank'} bertipe {voucherPickerTx.type === 'in' ? 'IN' : 'OUT'}.
+											</p>
+											<p className="text-[11px] text-slate-400 mt-1">
+												Buat voucher terlebih dahulu di halaman Voucher {mode === 'cash' ? 'Kas' : 'Bank'}.
+											</p>
+										</div>
+									) : filtered.length === 0 ? (
+										<div className="rounded-xl border border-dashed border-slate-200 p-6 text-center">
+											<p className="text-xs font-medium text-slate-500">Voucher tidak ditemukan.</p>
+										</div>
+									) : (
+										filtered.map((v: any) => (
+											<button
+												type="button"
+												key={v._id}
+												onClick={() => setVoucherPickerId(v._id)}
+												className={`w-full text-left rounded-xl border p-3 transition-colors ${voucherPickerId === v._id
+													? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500'
+													: 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+													}`}
+											>
+												<div className="flex items-start justify-between gap-3">
+													<div className="min-w-0">
+														<p className="text-xs font-bold text-slate-700 truncate">{v.voucherNumber}</p>
+														<p className="text-[11px] text-slate-500 truncate">{v.contactName || v.description || '-'}</p>
+														<p className="text-[10px] text-slate-400">
+															{new Date(v.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+														</p>
+													</div>
+													<div className="text-right shrink-0">
+														<p className="text-xs font-bold text-slate-700">{IDR(voucherTotal(v))}</p>
+														{linkedId === v._id && (
+															<span className="text-[10px] font-semibold text-emerald-600">Terkait</span>
+														)}
+													</div>
+												</div>
+											</button>
+										))
+									)}
+								</div>
+							</div>
+
+							{/* Footer */}
+							<div className="p-4 border-t border-slate-100 shrink-0">
+								{voucherError && (
+									<p className="text-[11px] font-medium text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 mb-2">
+										{voucherError}
+									</p>
+								)}
+								<div className="flex justify-end gap-2">
+									<button
+										type="button"
+										onClick={() => setVoucherPickerTx(null)}
+										disabled={voucherSaving}
+										className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
+									>
+										Batal
+									</button>
+									<button
+										type="button"
+										onClick={() => handleVoucherLink(voucherPickerTx, voucherPickerId)}
+										disabled={voucherSaving || voucherPickerId === linkedId}
+										className="px-5 py-2 rounded-xl text-xs text-white font-semibold bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-600/30 disabled:opacity-60 flex items-center gap-1.5 transition-all active:scale-95"
+									>
+										{voucherSaving && <span className="loading loading-spinner loading-xs" />}
+										Simpan
+									</button>
+								</div>
+							</div>
+						</div>
+					</div>
+				);
+			})()}
 
 			{/* Print-only area for Print Selected vouchers */}
 			{printVouchersList.length > 0 && (

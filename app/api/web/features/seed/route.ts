@@ -44,7 +44,6 @@ const allFeatures = [
   { group: "Finance", name: "Debts", link: "/finance/debt" },
   { group: "Finance", name: "Bank Accounts", link: "/finance/bank-accounts" },
   { group: "Finance", name: "Voucher", link: "/finance/voucher" },
-  { group: "Finance", name: "Bank Report", link: "/finance/bank-report" },
   { group: "Finance", name: "Finance Log", link: "/finance/log" },
   { group: "Finance", name: "Service Log", link: "/finance/svc-log" },
   { group: "Finance", name: "Inventory Logs", link: "/finance/inv-logs" },
@@ -62,6 +61,7 @@ const allFeatures = [
   // Report
   { group: "Report", name: "Cashflow", link: "/dashboard/finance/cashflow" },
   { group: "Report", name: "General Journal", link: "/reports/journal" },
+  { group: "Report", name: "Bank Report", link: "/reports/bank-report" },
   { group: "Report", name: "Profit & Loss", link: "/reports/profit-loss" },
   { group: "Report", name: "Tax Report", link: "/reports/tax" },
   { group: "Report", name: "Product Sales", link: "/reports/product-sell" },

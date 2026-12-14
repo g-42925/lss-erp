@@ -280,7 +280,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               label="Finance"
               links={[
                 "/finance/purchases", "/finance/purchase-return", "/finance/debt",
-                "/finance/bank-accounts", "/finance/bank-report", "/finance/log",
+                "/finance/bank-accounts", "/finance/log",
                 "/finance/svc-log", "/finance/inv-logs",
                 "/finance/voucher/cash", "/finance/voucher/bank",
                 "/finance/accounting/journal", "/finance/accounting/coa", "/finance/accounting/coa/assets"
@@ -292,7 +292,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               {/*<SidebarItem href="/finance/receivable">Receivable</SidebarItem>*/}
               {/*<SidebarItem href="/finance/svc-receivable">Service Receivable</SidebarItem>*/}
               <SidebarItem href="/finance/bank-accounts">Bank Accounts</SidebarItem>
-              <SidebarItem href="/finance/bank-report">Bank Report</SidebarItem>
               <li>
                 <details>
                   <summary>Voucher</summary>
@@ -356,6 +355,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               label="Report"
               links={[
                 "/dashboard/finance/cashflow", "/reports/journal", "/reports/profit-loss", "/reports/tax",
+                "/reports/bank-report",
                 "/reports/product-sell", "/reports/product-purchase",
                 "/finance/report/sell-payment", "/finance/report/purchase-payment",
                 "/reports/stock-report", "/reports/remarks", "/reports/expiry", "/work-orders"
@@ -364,6 +364,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               <SidebarItem href="/dashboard/finance/cashflow">Cashflow</SidebarItem>
               <SidebarItem href="/reports/journal">Journal</SidebarItem>
               <SidebarItem href="/reports/profit-loss">Profit &amp; Loss</SidebarItem>
+              <SidebarItem href="/reports/bank-report">Bank Report</SidebarItem>
               <SidebarItem href="/reports/tax">Tax Report</SidebarItem>
               <SidebarItem href="/reports/product-sell">Product Sales</SidebarItem>
               <SidebarItem href="/reports/product-purchase">Product Purchases</SidebarItem>
