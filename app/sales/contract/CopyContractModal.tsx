@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 import Swal from "sweetalert2"
@@ -60,6 +60,9 @@ export default function CopyContractModal({
   const [submitting, setSubmitting] = useState(false)
 
   // Form state
+  const [contractNumber, setContractNumber] = useState("")
+  const [suggestedNumber, setSuggestedNumber] = useState("")
+  const numberTouchedRef = useRef(false)
   const [applicantName, setApplicantName] = useState("")
   const [customerId, setCustomerId] = useState("")
   const [productId, setProductId] = useState("")
@@ -89,6 +92,9 @@ export default function CopyContractModal({
     setApplicantName(contract.applicantName || "")
     setCustomerId("")
     setProductId(contract.productId?._id || contract.productId || "")
+    numberTouchedRef.current = false
+    setContractNumber("")
+    setSuggestedNumber("")
     setFrom(toDateInputValue(contract.from))
     setTo(toDateInputValue(contract.to))
 
@@ -139,6 +145,26 @@ export default function CopyContractModal({
       active = false
     }
   }, [contract, masterAccountId])
+
+  // Saran nomor kontrak mengikuti produk tujuan; bisa diubah manual
+  useEffect(() => {
+    if (!contract || !masterAccountId || !productId) return
+    let active = true
+
+    fetch(`/api/web/contracts/next-number?id=${masterAccountId}&productId=${productId}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active || data.error || !data.result) return
+        const next: string = data.result.contractNumber || ""
+        setSuggestedNumber(next)
+        if (!numberTouchedRef.current) setContractNumber(next)
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [contract, masterAccountId, productId])
 
   if (!contract) return null
 
@@ -262,6 +288,7 @@ export default function CopyContractModal({
     try {
       const payload = {
         masterAccountId,
+        contractNumber: contractNumber.trim() || undefined,
         applicantName: applicantName.trim(),
         customerId,
         productId,
@@ -353,6 +380,27 @@ export default function CopyContractModal({
               <section className="space-y-4 border-b pb-6">
                 <h4 className="text-lg font-semibold">Informasi Dasar</h4>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="form-control w-full md:col-span-2">
+                    <label className="label">
+                      <span className="label-text">Nomor Kontrak</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="input input-bordered font-mono"
+                      placeholder={suggestedNumber || "Contoh: 1/LSS/JASA/I/2026"}
+                      value={contractNumber}
+                      onChange={(e) => {
+                        numberTouchedRef.current = true
+                        setContractNumber(e.target.value)
+                      }}
+                    />
+                    <label className="label">
+                      <span className="label-text-alt text-gray-500">
+                        Bisa diubah sesuai format perusahaan. Kosongkan untuk memakai nomor otomatis.
+                      </span>
+                    </label>
+                  </div>
+
                   <div className="form-control w-full md:col-span-2">
                     <label className="label">
                       <span className="label-text">

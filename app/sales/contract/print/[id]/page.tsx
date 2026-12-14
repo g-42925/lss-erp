@@ -58,10 +58,10 @@ function ContractHeader({
             <img
               src={company.logo}
               alt={company?.name || "Company Logo"}
-              className="w-20 h-16 object-contain"
+              className="w-[88px] h-[92px] object-contain"
             />
           ) : (
-            <div className="w-20 h-16 bg-gray-100 border border-gray-300 rounded flex items-center justify-center text-gray-400 text-xs">
+            <div className="w-[88px] h-[92px] bg-gray-100 border border-gray-300 rounded flex items-center justify-center text-gray-400 text-xs">
               Logo
             </div>
           )}
@@ -69,7 +69,10 @@ function ContractHeader({
 
         {/* Company Identity */}
         <div className="flex-1 text-center leading-snug">
-          <h1 className="text-[26px] font-extrabold text-[#2f6f4e] tracking-tight leading-none mb-1">
+          <h1
+            className="text-[40px] font-extrabold text-[#4a869b] tracking-tight leading-none mb-1"
+            style={{ textShadow: "1px 1px 0 rgba(47, 110, 133, 0.5)" }}
+          >
             {company?.name || "Nama Perusahaan"}
           </h1>
           {company?.address && (
@@ -87,7 +90,7 @@ function ContractHeader({
         </div>
 
         {/* Right spacer to keep company title centered */}
-        <div className="w-20 shrink-0 hidden sm:block" />
+        <div className="w-[88px] shrink-0 hidden sm:block" />
       </div>
 
       {/* Contract Number */}

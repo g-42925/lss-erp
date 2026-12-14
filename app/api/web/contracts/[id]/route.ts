@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Contract from "@/models/Contract";
 import Customer from "@/models/Customer";
 import Product from "@/models/Product";
+import { isContractNumberTaken } from "@/lib/contracts/contractNumber";
 
 export async function GET(
   _request: NextRequest,
@@ -49,6 +50,29 @@ export async function PUT(
     await connectToDatabase();
     const { id } = await params;
     const body = await request.json();
+
+    if (typeof body.contractNumber === "string") {
+      const contractNumber = body.contractNumber.trim();
+      if (!contractNumber) {
+        throw new Error("Nomor kontrak harus diisi");
+      }
+      body.contractNumber = contractNumber;
+
+      const current = await Contract.findById(id).select("companyId").lean<{
+        companyId?: unknown;
+      } | null>();
+
+      if (current?.companyId) {
+        const taken = await isContractNumberTaken(
+          current.companyId,
+          contractNumber,
+          id
+        );
+        if (taken) {
+          throw new Error("Nomor kontrak sudah dipakai kontrak lain");
+        }
+      }
+    }
 
     const contract = await Contract.findByIdAndUpdate(
       id,

@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useState, Suspense } from "react"
+import { useEffect, useRef, useState, Suspense } from "react"
 import useAuth from "@/store/auth"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -32,6 +32,9 @@ function CreateContractContent() {
   const [loading, setLoading] = useState(false)
 
   // ── Form state
+  const [contractNumber, setContractNumber] = useState("")
+  const [suggestedNumber, setSuggestedNumber] = useState("")
+  const numberTouchedRef = useRef(false)
   const [applicantName, setApplicantName] = useState("")
   const [customerId, setCustomerId] = useState("")
   const [productId, setProductId] = useState("")
@@ -71,6 +74,26 @@ function CreateContractContent() {
 
   const selectedCustomer = customers.find((c) => c._id === customerId)
   const lockedCompanyName = selectedCustomer?.companyName || ""
+
+  // Saran nomor kontrak mengikuti produk yang dipilih; bisa diubah manual
+  useEffect(() => {
+    if (!masterAccountId || !productId) return
+    let active = true
+
+    fetch(`/api/web/contracts/next-number?id=${masterAccountId}&productId=${productId}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active || data.error || !data.result) return
+        const next: string = data.result.contractNumber || ""
+        setSuggestedNumber(next)
+        if (!numberTouchedRef.current) setContractNumber(next)
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [masterAccountId, productId])
 
   const handleCustomerChange = (nextCustomerId: string) => {
     const prevCustomer = customers.find((c) => c._id === customerId)
@@ -146,6 +169,7 @@ function CreateContractContent() {
     try {
       const payload = {
         masterAccountId,
+        contractNumber: contractNumber.trim() || undefined,
         applicantName: applicantName.trim(),
         customerId: customerId || undefined,
         productId,
@@ -207,6 +231,25 @@ function CreateContractContent() {
         <section className="space-y-4 border-b pb-6">
           <h2 className="text-xl font-semibold">Informasi Dasar</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="form-control w-full md:col-span-2">
+              <label className="label"><span className="label-text">Nomor Kontrak</span></label>
+              <input
+                type="text"
+                className="input input-bordered font-mono"
+                placeholder={suggestedNumber || "Contoh: 1/LSS/JASA/I/2026"}
+                value={contractNumber}
+                onChange={(e) => {
+                  numberTouchedRef.current = true
+                  setContractNumber(e.target.value)
+                }}
+              />
+              <label className="label">
+                <span className="label-text-alt text-gray-500">
+                  Bisa diubah sesuai format perusahaan. Kosongkan untuk memakai nomor otomatis.
+                </span>
+              </label>
+            </div>
+
             <div className="form-control w-full md:col-span-2">
               <label className="label"><span className="label-text">Nama Pemohon <span className="text-error">*</span></span></label>
               <input

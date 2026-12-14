@@ -5,21 +5,10 @@ import Companie from "@/models/Companie";
 import Contract from "@/models/Contract";
 import Customer from "@/models/Customer";
 import Product from "@/models/Product";
-
-const ROMAN_MONTHS = [
-  "I",
-  "II",
-  "III",
-  "IV",
-  "V",
-  "VI",
-  "VII",
-  "VIII",
-  "IX",
-  "X",
-  "XI",
-  "XII",
-];
+import {
+  generateContractNumber,
+  isContractNumberTaken,
+} from "@/lib/contracts/contractNumber";
 
 export async function POST(request: NextRequest) {
   try {
@@ -51,30 +40,21 @@ export async function POST(request: NextRequest) {
       throw new Error("Product not found");
     }
 
-    const existingContracts = await Contract.find({
-      companyId: company._id,
-    })
-      .select("contractNumber")
-      .lean<{ contractNumber?: string }[]>();
+    const { masterAccountId: _remove, contractNumber: customNumber, ...rest } =
+      body;
 
-    let maxNumber = existingContracts.length;
-    for (const item of existingContracts) {
-      const match = item.contractNumber?.match(/^(\d+)\//);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (!Number.isNaN(num) && num > maxNumber) {
-          maxNumber = num;
-        }
+    const contractNumber =
+      typeof customNumber === "string" && customNumber.trim() !== ""
+        ? customNumber.trim()
+        : await generateContractNumber(company, product);
+
+    if (customNumber && customNumber.trim() !== "") {
+      const taken = await isContractNumberTaken(company._id, contractNumber);
+      if (taken) {
+        throw new Error("Nomor kontrak sudah dipakai kontrak lain");
       }
     }
 
-    const date = new Date();
-    const romanMonth = ROMAN_MONTHS[date.getMonth()];
-    const year = date.getFullYear();
-    const productAlias = product.alias?.trim() || product.productId || "-";
-    const contractNumber = `${maxNumber + 1}/${company.invoiceCode}/${productAlias}/${romanMonth}/${year}`;
-
-    const { masterAccountId: _remove, ...rest } = body;
 
     const contract = await Contract.create({
       ...rest,
