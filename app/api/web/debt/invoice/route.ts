@@ -83,6 +83,36 @@ export async function GET(request: NextRequest) {
         }
       },
       { $unwind: { path: '$vendor', preserveNullAndEmptyArrays: true } },
+      // Invoice terkait: invoice layanan yang sudah diasosiasikan ke invoice manual ini
+      {
+        $lookup: {
+          from: 'invoices',
+          let: { manualInvoiceNumber: '$invoiceNumber' },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ['$vendorInvoiceNumber', '$$manualInvoiceNumber'] },
+                companyId: cmp._id,
+                invoiceType: { $ne: 'vendor_manual' },
+                void: { $ne: true }
+              }
+            },
+            {
+              $project: {
+                _id: 1,
+                invoiceNumber: 1,
+                date: 1,
+                debt: 1,
+                qty: 1,
+                missing: 1,
+                description: 1
+              }
+            },
+            { $sort: { date: 1, _id: 1 } }
+          ],
+          as: 'relatedInvoices'
+        }
+      },
       { $sort: { date: -1, _id: -1 } }
     ]);
 

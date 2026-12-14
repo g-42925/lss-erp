@@ -2595,6 +2595,7 @@ export default function Debt() {
                       <th>Vendor</th>
                       <th>Nominal</th>
                       <th>Keterangan</th>
+                      <th>Invoice Terkait</th>
                       <th>Aksi</th>
                     </tr>
                   </thead>
@@ -2606,6 +2607,15 @@ export default function Debt() {
                         <td>{inv.vendor?.name || '-'}</td>
                         <td>{inv.debt?.toLocaleString('id-ID')}</td>
                         <td>{inv.description || '-'}</td>
+                        <td>
+                          {inv.relatedInvoices?.length > 0 ? (
+                            <button className="btn btn-xs btn-info" onClick={() => viewRelatedInvoices(inv)}>
+                              {inv.relatedInvoices.length} invoice
+                            </button>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
                         <td className="flex flex-row gap-1">
                           <button className="btn btn-xs btn-warning" onClick={() => openEditInvoice(inv)}>Edit</button>
                           <button className="btn btn-xs btn-error" onClick={() => deleteManualInvoice(inv._id)}>Hapus</button>
@@ -2700,9 +2710,25 @@ export default function Debt() {
           <div className="modal-box !w-[95vw] !max-w-[95vw] h-[90vh] flex flex-col">
             <h3 className="font-bold text-lg mb-2">Pilih Invoice Terkait</h3>
             {assigningInvoice && (
-              <p className="mb-4 text-sm text-gray-600">
-                Pilih invoice yang akan diasosiasikan dengan invoice manual <b>{assigningInvoice.invoiceNumber}</b>.
-              </p>
+              <div className="mb-4 text-sm text-gray-600">
+                <p>
+                  Pilih invoice yang akan diasosiasikan dengan invoice manual <b>{assigningInvoice.invoiceNumber}</b>.
+                </p>
+                {assigningInvoice.relatedInvoices?.length > 0 && (
+                  <div className="mt-2 bg-blue-50 border border-blue-200 rounded-md p-3">
+                    <div className="font-medium mb-1">
+                      Sudah terkait ({assigningInvoice.relatedInvoices.length} invoice):
+                    </div>
+                    <ul className="list-disc pl-5">
+                      {assigningInvoice.relatedInvoices.map((rel: any, idx: number) => (
+                        <li key={idx}>
+                          {rel.invoiceNumber} — Rp {Number(rel.debt || 0).toLocaleString('id-ID')}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             )}
             {candidateInvoicesLoading ? (
               <div className="flex flex-col justify-center items-center p-6"><span className="loading loading-spinner"></span></div>
