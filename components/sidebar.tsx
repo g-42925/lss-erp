@@ -368,9 +368,8 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               <SidebarItem href="/reports/tax">Tax Report</SidebarItem>
               <SidebarItem href="/reports/product-sell">Product Sales</SidebarItem>
               <SidebarItem href="/reports/product-purchase">Product Purchases</SidebarItem>
-              <SidebarItem href="/finance/report/sell-payment">Sell Payment</SidebarItem>
-              <SidebarItem href="/finance/report/purchase-payment">Purchase Payment</SidebarItem>
-              <SidebarItem href="/work-orders">Work Orders</SidebarItem>
+              {/*<SidebarItem href="/finance/report/purchase-payment">Purchase Payment</SidebarItem>*/}
+              {/*<SidebarItem href="/work-orders">Work Orders</SidebarItem>*/}
             </ParentMenu>
           </ul>
         </div>

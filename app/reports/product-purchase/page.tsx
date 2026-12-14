@@ -57,7 +57,6 @@ export default function ProductPurchaseReportPage() {
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState('all')
   const [items, setItems] = useState<ProductPurchaseEntry[]>([])
-  const [summary, setSummary] = useState<Record<string, { qty: number, subTotal: number }>>({})
   const [loading, setLoading] = useState(false)
   const [hasRun, setHasRun] = useState(false)
 
@@ -69,32 +68,14 @@ export default function ProductPurchaseReportPage() {
   async function runReport() {
     setLoading(true)
     setItems([])
-    setSummary({})
     try {
-      const params = new URLSearchParams({ id: masterAccountId })
+      // Rentang tanggal difilter di server, jadi baris yang diterima sudah final.
+      const params = new URLSearchParams({ id: masterAccountId, startDate, endDate })
       const res = await fetch(`/api/web/reports/product-purchase?${params}`)
       const data = await res.json()
       if (!data.error && data.result) {
         
-        const startTime = new Date(startDate).setHours(0, 0, 0, 0)
-        const endTime = new Date(endDate).setHours(23, 59, 59, 999)
-
-        // Filter and re-calculate summary for the date range internally
-        const runtimeSummary: Record<string, { qty: number, subTotal: number }> = {}
-        const filteredByDate = (data.result.data ?? []).filter((item: ProductPurchaseEntry) => {
-          const d = new Date(item.date).getTime()
-          if (d >= startTime && d <= endTime) {
-             const pn = item.productName || 'Unknown Product'
-             if(!runtimeSummary[pn]) runtimeSummary[pn] = { qty: 0, subTotal: 0 }
-             runtimeSummary[pn].qty += item.qty
-             runtimeSummary[pn].subTotal += item.subTotal
-             return true;
-          }
-          return false;
-        })
-
-        setItems(filteredByDate)
-        setSummary(runtimeSummary)
+        setItems(data.result.data ?? [])
         setHasRun(true)
       } else {
         alert(data.message || "Gagal memuat laporan")
@@ -122,8 +103,11 @@ export default function ProductPurchaseReportPage() {
     )
   }
 
-  const totalCalculatedExpense = Object.values(summary).reduce((acc, curr) => acc + curr.subTotal, 0)
-  const totalCalculatedQty = Object.values(summary).reduce((acc, curr) => acc + curr.qty, 0)
+  // Total mengikuti baris yang tampil (termasuk filter status & pencarian)
+  const totalCalculatedExpense = filtered.reduce((acc, curr) => acc + curr.subTotal, 0)
+  const totalCalculatedQty = filtered.reduce((acc, curr) => acc + curr.qty, 0)
+  // Satu transaksi bisa berisi beberapa baris item
+  const totalTransactions = new Set(filtered.map(i => i.transactionNumber)).size
 
   function toExcel() {
     if (filtered.length === 0) return alert('Tidak ada data untuk diexport')
@@ -225,7 +209,7 @@ export default function ProductPurchaseReportPage() {
         <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
           <SummaryCard label="Total Pembelian" value={fmtMoney(totalCalculatedExpense)} color="rose" icon="📉" />
           <SummaryCard label="Total Item Dibeli" value={totalCalculatedQty} color="blue" icon="📦" />
-          <SummaryCard label="Total Transaksi" value={filtered.length} color="amber" icon="📄" />
+          <SummaryCard label="Total Transaksi" value={totalTransactions} color="amber" icon="📄" />
         </div>
       )}
 
