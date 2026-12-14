@@ -76,7 +76,8 @@ export async function GET(request: NextRequest) {
     // di masa mendatang bisa ditambahkan field category di model COA
 
     // Buat mapping category -> total per bulan
-    const categoryTotals = {
+    type MonthlyTotals = { total: number; months: Record<string, number> };
+    const categoryTotals: Record<'Revenue' | 'Expense', MonthlyTotals> = {
       Revenue: { total: 0, months: {} },
       Expense: { total: 0, months: {} },
     };
