@@ -26,6 +26,7 @@ import BankAccount from '@/models/BankAccount'
 import Cashflow from '@/models/Cashflow'
 import ProcurementReceivingLog from '@/models/ProcurementReceivingLog'
 import PredefinedUnit from '@/models/PredefinedUnit'
+import User from '@/models/User'
 
 // Daftar PR harus selalu dibaca live dari database: tanpa cache route handler
 // dan tanpa cache HTTP, supaya setiap mutasi (create/edit/approve/void/link/tax)
@@ -90,6 +91,57 @@ export async function PUT(request: NextRequest) {
           }
           await Purchase.findByIdAndUpdate(_id, { ...editPrData, ...opStamp });
           return NextResponse.json({ noResult: false, message: "PR updated", result: true, error: false });
+        case "edit_ordered_po": {
+          // Edit PO yang sudah berstatus "ordered" hanya boleh dengan kode approval super admin.
+          if (!rest.approvalCode || typeof rest.approvalCode !== "string") {
+            return NextResponse.json({ noResult: false, message: "Kode approval diperlukan.", result: false, error: true }, { status: 403 });
+          }
+          const approver = await User.findOne({ approvalCode: rest.approvalCode.trim(), isSuperAdmin: true }).lean() as any;
+          if (!approver) {
+            return NextResponse.json({ noResult: false, message: "Kode approval super admin tidak valid.", result: false, error: true }, { status: 403 });
+          }
+          const existingOrderedPo = await Purchase.findById(_id).select("status").lean() as any;
+          if (!existingOrderedPo) {
+            return NextResponse.json({ noResult: true, message: "Purchase tidak ditemukan", result: false, error: true }, { status: 404 });
+          }
+          if (existingOrderedPo.status !== "ordered") {
+            return NextResponse.json({
+              noResult: true,
+              message: `Purchase dengan status "${existingOrderedPo.status}" tidak dapat diedit lewat aksi ini`,
+              result: false,
+              error: true,
+            }, { status: 400 });
+          }
+          const orderedPoData: any = {
+            editedBy: approver._id,
+            editedAt: new Date(),
+          };
+          if (rest.date) orderedPoData.date = new Date(rest.date);
+          if (rest.customSupplier !== undefined) orderedPoData.customSupplier = rest.customSupplier;
+          if (rest.description !== undefined) orderedPoData.description = rest.description;
+          if (rest.vendorId !== undefined) orderedPoData.vendorId = rest.vendorId;
+          if (Array.isArray(rest.items) && rest.items.length > 0) {
+            orderedPoData.items = rest.items;
+          }
+          if (rest.finalPriceOverride !== undefined) {
+            orderedPoData.finalPrice = rest.finalPriceOverride;
+          }
+          else if (rest.finalPrice !== undefined) {
+            orderedPoData.finalPrice = rest.finalPrice;
+          }
+          await Purchase.findByIdAndUpdate(_id, { ...orderedPoData, ...opStamp });
+          await Log.create({
+            purchaseId: _id,
+            type: "adjustment",
+            paymentNumber: `EDIT-PO-${Date.now()}`,
+            reference: "edit_ordered_po",
+            amount: orderedPoData.finalPrice ?? 0,
+            initial: false,
+            date: new Date(),
+            createdBy: rest.userId || approver._id,
+          });
+          return NextResponse.json({ noResult: false, message: "Purchase Order updated", result: true, error: false });
+        }
         case "apply_pph_tax":
           await Purchase.findByIdAndUpdate(_id, {
             finalPrice: rest.finalPrice,

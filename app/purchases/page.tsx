@@ -107,6 +107,9 @@ function Purchases() {
   const [editTotalMode, setEditTotalMode] = useState<"auto" | "manual">("auto")
   // PR yang sedang diedit (untuk akses data lengkap di modal edit)
   const [editingPurchase, setEditingPurchase] = useState<any>(null)
+  // Edit PO berstatus "ordered" (butuh kode approval super admin)
+  const [isOrderedEdit, setIsOrderedEdit] = useState(false)
+  const [orderedEditApprovalCode, setOrderedEditApprovalCode] = useState("")
 
   // ─── Expand row untuk melihat detail item multi-item PR ──────────────────────
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set())
@@ -1568,6 +1571,16 @@ function Purchases() {
     const targetType = target.purchaseType || filterType
     const isMultiItem = targetType === "product" || targetType === "procurement"
 
+    if (isOrderedEdit && !navigator.onLine) {
+      alert("Edit Purchase Order berstatus ordered memerlukan koneksi internet (verifikasi kode approval).")
+      return
+    }
+
+    if (isOrderedEdit && !orderedEditApprovalCode.trim()) {
+      alert("Kode approval super admin diperlukan untuk mengedit Purchase Order.")
+      return
+    }
+
     if (isMultiItem) {
       if (editItems.length === 0) {
         alert("Tambahkan setidaknya satu item")
@@ -1582,8 +1595,9 @@ function Purchases() {
       const payloadObj = {
         _id: data._id,
         date: data.customDate ? new Date(data.customDate) : undefined,
-        action: "edit_pr",
+        action: isOrderedEdit ? "edit_ordered_po" : "edit_pr",
         status: "requested",
+        ...(isOrderedEdit ? { approvalCode: orderedEditApprovalCode.trim() } : {}),
         customSupplier: data.customSupplier || "",
         items: editItems.map(it => ({
           productId: it.productId,
@@ -1616,8 +1630,9 @@ function Purchases() {
     const payloadObj = {
       ...data,
       date: data.customDate ? new Date(data.customDate) : undefined,
-      action: undefined,
-      status: "requested",
+      action: isOrderedEdit ? "edit_ordered_po" : undefined,
+      status: isOrderedEdit ? undefined : "requested",
+      ...(isOrderedEdit ? { approvalCode: orderedEditApprovalCode.trim() } : {}),
     }
 
     const applyServiceEditToState = () => {
@@ -1969,6 +1984,8 @@ function Purchases() {
   }
 
   function openEdit(id: string) {
+    setIsOrderedEdit(false)
+    setOrderedEditApprovalCode("")
     let fPriceX = 0;
 
     const purchase = pr.find(
@@ -2076,6 +2093,12 @@ function Purchases() {
     }
 
     editRef.current?.showModal()
+  }
+
+  function openEditOrderedPo(id: string) {
+    openEdit(id)
+    setIsOrderedEdit(true)
+    setOrderedEditApprovalCode("")
   }
 
   async function approve(id: string) {
@@ -2760,6 +2783,22 @@ function Purchases() {
                                         className="text-blue-600"
                                         onClick={() => openEdit(purchase._id)}
                                         title="Edit"
+                                      >
+                                        <HugeiconsIcon
+                                          icon={Edit03Icon}
+                                          size={24}
+                                          color="currentColor"
+                                        />
+                                      </button>
+                                    )}
+
+                                    {/* ORDERED — edit PO (butuh kode approval super admin) */}
+                                    {purchase.status === "ordered" && (
+                                      <button
+                                        type="button"
+                                        className="text-amber-600"
+                                        onClick={() => openEditOrderedPo(purchase._id)}
+                                        title="Edit PO (Approval Super Admin)"
                                       >
                                         <HugeiconsIcon
                                           icon={Edit03Icon}
@@ -3698,9 +3737,28 @@ function Purchases() {
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-lg font-bold text-slate-900">
-                Edit Purchase Requisition
+                {isOrderedEdit ? "Edit Purchase Order (Ordered)" : "Edit Purchase Requisition"}
               </h3>
             </div>
+
+            {isOrderedEdit && (
+              <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+                <label className="text-xs font-semibold text-amber-900">
+                  Kode Approval Super Admin <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="password"
+                  value={orderedEditApprovalCode}
+                  onChange={(e) => setOrderedEditApprovalCode(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  placeholder="Masukkan kode approval super admin"
+                  autoComplete="off"
+                />
+                <p className="text-xs text-amber-800">
+                  Purchase Order berstatus <strong>ordered</strong> hanya dapat diedit setelah disetujui super admin.
+                </p>
+              </div>
+            )}
 
             <form
               onSubmit={editForm.handleSubmit(editSubmit)}

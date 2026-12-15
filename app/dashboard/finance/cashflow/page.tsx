@@ -2254,7 +2254,12 @@ export default function CashflowReportPage() {
 				const options = voucherOptions(voucherPickerTx);
 				const q = voucherPickerSearch.trim().toLowerCase();
 				const filtered = q
-					? options.filter((v: any) => `${v.voucherNumber || ''} ${v.contactName || ''} ${v.description || ''}`.toLowerCase().includes(q))
+					? options.filter((v: any) => {
+						const itemText = (v.items || [])
+							.map((i: any) => `${i.description || ''} ${i.customerName || ''}`)
+							.join(' ');
+						return `${v.voucherNumber || ''} ${v.contactName || ''} ${v.description || ''} ${itemText}`.toLowerCase().includes(q);
+					})
 					: options;
 				const voucherTotal = (v: any) =>
 					(v.items || []).reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0);
@@ -2290,7 +2295,7 @@ export default function CashflowReportPage() {
 									type="text"
 									value={voucherPickerSearch}
 									onChange={(e) => setVoucherPickerSearch(e.target.value)}
-									placeholder="Cari nomor voucher atau nama..."
+									placeholder="Cari nomor voucher, nama, atau item..."
 									className="input input-bordered input-sm w-full rounded-xl"
 								/>
 
@@ -2346,6 +2351,16 @@ export default function CashflowReportPage() {
 														)}
 													</div>
 												</div>
+												{(v.items || []).length > 0 && (
+													<ul className="mt-2 pt-2 border-t border-slate-100 space-y-1">
+														{(v.items || []).map((item: any, idx: number) => (
+															<li key={idx} className="flex items-start justify-between gap-3 text-[11px]">
+																<span className="text-slate-600 truncate">{item.description || '-'}</span>
+																<span className="text-slate-500 shrink-0 tabular-nums">{IDR(Number(item.amount) || 0)}</span>
+															</li>
+														))}
+													</ul>
+												)}
 											</button>
 										))
 									)}
@@ -2357,6 +2372,11 @@ export default function CashflowReportPage() {
 								{voucherError && (
 									<p className="text-[11px] font-medium text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 mb-2">
 										{voucherError}
+									</p>
+								)}
+								{voucherPickerId && voucherPickerId !== linkedId && (
+									<p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 mb-2">
+										Semua item pada voucher terpilih akan dihapus dan diganti dengan rincian entri cashflow ini.
 									</p>
 								)}
 								<div className="flex justify-end gap-2">

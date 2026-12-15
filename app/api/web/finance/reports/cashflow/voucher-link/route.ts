@@ -110,29 +110,24 @@ export async function POST(request: NextRequest) {
     }
     await cashflow.save();
 
-    // Catat entri ini di rincian voucher agar kedua halaman konsisten
-    const alreadyListed = (voucher.items || []).some(
-      (item: any) =>
-        item.refModel === "Cashflow" &&
-        String(item.refId || "") === String(cashflow._id),
-    );
-
-    if (!alreadyListed) {
-      await VoucherModel.updateOne(
-        { _id: voucher._id },
-        {
-          $push: {
-            items: {
+    // Rincian voucher diganti dengan entri cashflow yang baru dikaitkan:
+    // semua item lama dihapus agar tidak ada rincian ganda.
+    await VoucherModel.updateOne(
+      { _id: voucher._id },
+      {
+        $set: {
+          items: [
+            {
               description: cashflow.reference || "Cashflow",
               customerName: cashflow.type === "in" ? cashflow.from : cashflow.to,
               amount: cashflow.amount,
               refModel: "Cashflow",
               refId: cashflow._id,
             },
-          },
+          ],
         },
-      );
-    }
+      },
+    );
 
     return NextResponse.json({
       noResult: false,
