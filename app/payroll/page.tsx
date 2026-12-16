@@ -217,10 +217,8 @@ export default function PayrollPage() {
                 <tr>
                   <th className="w-10">#</th>
                   <th>Tanggal</th>
-                  <th>Referensi</th>
                   <th>Keterangan</th>
                   <th>Metode</th>
-                  <th className="text-center">Tipe</th>
                   <th className="text-right">Jumlah</th>
                 </tr>
               </thead>
@@ -239,23 +237,14 @@ export default function PayrollPage() {
                       <p className="text-xs text-gray-700">{formatDate(tx.date)}</p>
                       <p className="text-xs text-gray-400">{tx.time || "-"}</p>
                     </td>
-                    <td className="text-xs text-gray-700">{tx.reference || "-"}</td>
                     <td>
-                      <p className="text-xs text-gray-700">{tx.type === "out" ? tx.to || tx.from || "-" : tx.from || tx.to || "-"}</p>
-                      {tx.nonCashDst?.description && (
-                        <p className="text-xs text-gray-400">{tx.nonCashDst.description}</p>
-                      )}
+                      {tx.reference || "-"}
                     </td>
                     <td>
                       <p className="text-xs text-gray-700">{tx.method}</p>
                       {tx.bankAccount?.accountNumber && (
                         <p className="text-xs text-gray-400">{tx.bankAccount.accountNumber}</p>
                       )}
-                    </td>
-                    <td className="text-center">
-                      <span className={`badge badge-sm ${tx.type === "out" ? "badge-error" : tx.type === "in" ? "badge-success" : "badge-ghost"}`}>
-                        {typeLabel(tx.type)}
-                      </span>
                     </td>
                     <td className={`text-right font-semibold ${tx.type === "out" ? "text-red-700" : tx.type === "in" ? "text-green-700" : "text-gray-700"}`}>
                       {formatRp(tx.amount)}
