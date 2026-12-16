@@ -90,8 +90,14 @@ const cashflowSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Coa',
     required: false
+  },
+  payroll: {
+    type: Boolean,
+    default: false
   }
 }, { timestamps: true });
+
+cashflowSchema.index({ companyId: 1, payroll: 1, date: 1 });
 
 // prevent Next.js HMR reload issues
 if (mongoose.models.Cashflow) {

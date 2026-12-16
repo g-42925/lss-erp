@@ -36,6 +36,7 @@ type CashflowTransaction = {
 	} | null;
 	coaId?: string | null;
 	coa?: Coa | null;
+	payroll?: boolean;
 };
 
 type Coa = {
@@ -121,7 +122,8 @@ export default function CashflowReportPage() {
 		to: '',
 		nonCashDstAccountNumber: '',
 		nonCashDstDescription: '',
-		coaId: ''
+		coaId: '',
+		payroll: false
 	});
 
 	function getInitialModalData(currentMode: string) {
@@ -138,6 +140,7 @@ export default function CashflowReportPage() {
 			nonCashDstAccountNumber: '',
 			nonCashDstDescription: '',
 			coaId: '',
+			payroll: false,
 		};
 	}
 
@@ -156,7 +159,8 @@ export default function CashflowReportPage() {
 		to: '',
 		nonCashDstAccountNumber: '',
 		nonCashDstDescription: '',
-		coaId: ''
+		coaId: '',
+		payroll: false
 	});
 	const [editSaving, setEditSaving] = useState(false);
 
@@ -522,7 +526,8 @@ export default function CashflowReportPage() {
 					recordedBy: null,
 					additional,
 					nonCashDst,
-					coaId: modalData.coaId || null
+					coaId: modalData.coaId || null,
+					payroll: modalData.payroll
 				})
 			});
 			const json = await res.json();
@@ -578,7 +583,8 @@ export default function CashflowReportPage() {
 			to: t.to || '',
 			nonCashDstAccountNumber: t.nonCashDstAccountNumber || '',
 			nonCashDstDescription: t.nonCashDstDescription || '',
-			coaId: t.coaId || ''
+			coaId: t.coaId || '',
+			payroll: Boolean(t.payroll)
 		});
 
 		setShowEditModal(true);
@@ -631,7 +637,8 @@ export default function CashflowReportPage() {
 					from: editData.type === 'in' ? editData.from : undefined,
 					to: editData.type === 'out' ? editData.to : undefined,
 					nonCashDst,
-					coaId: editData.coaId || null
+					coaId: editData.coaId || null,
+					payroll: editData.payroll
 				})
 			});
 			const json = await res.json();
@@ -1484,6 +1491,17 @@ export default function CashflowReportPage() {
 												))}
 											</select>
 										</div>
+
+										{/* Payroll */}
+										<label className="flex items-center gap-2 cursor-pointer select-none">
+											<input
+												type="checkbox"
+												checked={editData.payroll}
+												onChange={(e) => setEditData({ ...editData, payroll: e.target.checked })}
+												className="h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-2 focus:ring-amber-400/40"
+											/>
+											<span className="text-xs font-medium text-slate-600">Pembayaran Gaji (Payroll)</span>
+										</label>
 									</div>
 
 									{/* Footer Buttons */}
@@ -2040,6 +2058,19 @@ export default function CashflowReportPage() {
 											))}
 										</select>
 									</div>
+
+									{/* Payroll */}
+									<label className="flex items-center gap-2 cursor-pointer select-none">
+										<input
+											type="checkbox"
+											checked={modalData.payroll}
+											onChange={(e) =>
+												setModalData({ ...modalData, payroll: e.target.checked })
+											}
+											className="h-4 w-4 rounded border-slate-300 text-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
+										/>
+										<span className="text-xs font-medium text-slate-600">Pembayaran Gaji (Payroll)</span>
+									</label>
 
 									{/* Saldo Tersedia */}
 									{isCashOut && (

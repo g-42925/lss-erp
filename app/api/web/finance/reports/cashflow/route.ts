@@ -846,6 +846,7 @@ export async function GET(request: NextRequest) {
 				bankAccountId: bankAccount?._id?.toString() ?? "",
 				nonCashDst: methodName != 'Cash' ? entry.nonCashDst : null,
 				coaId: coa?._id?.toString() ?? null,
+				payroll: Boolean(entry.payroll),
 				coa: coa ? {
 					_id: coa._id.toString(),
 					accountCode: coa.accountCode,
