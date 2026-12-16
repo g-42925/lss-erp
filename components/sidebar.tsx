@@ -286,7 +286,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                 "/finance/accounting/journal", "/finance/accounting/coa", "/finance/accounting/coa/assets"
               ]}
             >
-              <SidebarItem href="/finance/purchases">Purchases Approval</SidebarItem>
+              <SidebarItem href="/finance/purchases">Approval</SidebarItem>
               {/*<SidebarItem href="/finance/purchase-return">Purchase Return Approval</SidebarItem>*/}
               <SidebarItem href="/finance/debt">Debts</SidebarItem>
               {/*<SidebarItem href="/finance/receivable">Receivable</SidebarItem>*/}

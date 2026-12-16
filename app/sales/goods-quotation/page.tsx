@@ -8,30 +8,24 @@ import { NumericFormat } from "react-number-format"
 import { formatDate } from "@/lib/utils"
 import Swal from "sweetalert2"
 
-type Catalog = {
-  _id: string
-  catalogCode: string
-  name: string
-  category: string
-  unit: string
-}
-
-type Variant = {
+type SalesItem = {
   _id: string
   productId: string
   productName: string
   variantName: string
+  category: string
   sellingPrice: number
   applicableTax: string
   sellingPriceTaxType: string
   discountType: string
   discountValue: number
-  catalogId?: string
+  parentItem?: string | null
+  unit?: { symbol?: string; name?: string } | string | null
 }
 
 type QuotationItem = {
   productId: string
-  catalogId: string
+  itemId: string
   productName: string
   variantName: string
   qty: number
@@ -129,7 +123,7 @@ function GoodsQuotationContent() {
   const hasHydrated = useAuth((s) => s._hasHydrated)
   const router = useRouter()
   const searchParams = useSearchParams()
-  const initCatalogId = searchParams.get("catalogId")
+  const initItemId = searchParams.get("itemId")
 
   // ── State: List ────────────────────────────────────────────────────────────
   const [quotations, setQuotations] = useState<GoodsQuotation[]>([])
@@ -162,13 +156,13 @@ function GoodsQuotationContent() {
   const [items, setItems] = useState<QuotationItem[]>([])
 
   // Product picker
-  const [catalogs, setCatalogs] = useState<Catalog[]>([])
-  const [catalogSearch, setCatalogSearch] = useState("")
-  const [selectedCatalog, setSelectedCatalog] = useState<Catalog | null>(null)
-  const [variants, setVariants] = useState<Variant[]>([])
-  const [variantsLoading, setVariantsLoading] = useState(false)
-  const [pickerStep, setPickerStep] = useState<"catalog" | "variant">("catalog")
+  const [salesItems, setSalesItems] = useState<SalesItem[]>([])
+  const [itemSearch, setItemSearch] = useState("")
+  const [selectedItem, setSelectedItem] = useState<SalesItem | null>(null)
+  const [pickerStep, setPickerStep] = useState<"item" | "variant">("item")
   const productPickerRef = useRef<HTMLDialogElement>(null)
+  const parentItems = salesItems.filter((i) => !i.parentItem)
+  const variantsOf = (itemId: string) => salesItems.filter((v) => v.parentItem === itemId)
 
   // ── Computed ───────────────────────────────────────────────────────────────
   const totals = calcTotals(items, globalDiscType, globalDiscVal)
@@ -199,13 +193,13 @@ function GoodsQuotationContent() {
   }, [masterAccountId])
 
   // ── Fetch catalogs for picker ──────────────────────────────────────────────
-  const fetchCatalogs = useCallback(async () => {
+  const fetchSalesItems = useCallback(async () => {
     if (!masterAccountId) return
     try {
-      const res = await fetch(`/api/web/sales-catalog?id=${masterAccountId}`)
+      const res = await fetch(`/api/web/products?id=${masterAccountId}&salesItems=1`)
       const json = await res.json()
-      setCatalogs(json.result ?? [])
-    } catch { setCatalogs([]) }
+      setSalesItems(json.result ?? [])
+    } catch { setSalesItems([]) }
   }, [masterAccountId])
 
   // ── Fetch customers ────────────────────────────────────────────────────────
@@ -218,44 +212,37 @@ function GoodsQuotationContent() {
     } catch { setCustomers([]) }
   }, [masterAccountId])
 
-  // ── Fetch variants for catalog ─────────────────────────────────────────────
-  async function fetchVariants(catalogId: string) {
-    setVariantsLoading(true)
-    try {
-      const res = await fetch(`/api/web/products?id=${masterAccountId}&catalogId=${catalogId}`)
-      const json = await res.json()
-      setVariants(json.result ?? [])
-    } catch { setVariants([]) } finally { setVariantsLoading(false) }
-  }
-
   useEffect(() => {
     if (hasHydrated && masterAccountId) {
       fetchQuotations()
-      fetchCatalogs()
+      fetchSalesItems()
       fetchCustomers()
     }
   }, [masterAccountId, hasHydrated])
 
-  // ── Auto-open create modal when coming from sales/items with catalogId ──────
+  // ── Auto-open create modal when coming from sales/items with itemId ─────────
   useEffect(() => {
-    if (!initCatalogId || catalogs.length === 0) return
-    const found = catalogs.find((c) => c._id === initCatalogId)
+    if (!initItemId || salesItems.length === 0) return
+    const found = parentItems.find((c) => c._id === initItemId)
     if (!found) return
-    // Open create modal then immediately jump to variant picker for this catalog
+    // Open create modal then jump to variant picker for this item
     resetForm()
     setEditTarget(null)
     createModalRef.current?.showModal()
-    // Open product picker pre-seeded to this catalog
-    setTimeout(() => {
-      setSelectedCatalog(found)
-      setPickerStep("variant")
-      fetchVariants(found._id)
-      productPickerRef.current?.showModal()
-    }, 200)
+    if (variantsOf(found._id).length === 0) {
+      addVariantToItems(found, found)
+    } else {
+      // Open product picker pre-seeded to this item
+      setTimeout(() => {
+        setSelectedItem(found)
+        setPickerStep("variant")
+        productPickerRef.current?.showModal()
+      }, 200)
+    }
     // Bersihkan query param dari URL
     router.replace("/sales/goods-quotation", { scroll: false })
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initCatalogId, catalogs])
+  }, [initItemId, salesItems])
 
   if (!hasHydrated) return null
   if (!loggedIn) { router.push("/login"); return null }
@@ -287,7 +274,7 @@ function GoodsQuotationContent() {
     // Items
     const mapped: QuotationItem[] = (q.items ?? []).map((it: any) => ({
       productId: it.productId?._id ?? it.productId ?? "",
-      catalogId: it.catalogId?._id ?? it.catalogId ?? "",
+      itemId: it.itemId?._id ?? it.itemId ?? "",
       productName: it.productName ?? "",
       variantName: it.variantName ?? "",
       qty: it.qty ?? 1,
@@ -323,31 +310,35 @@ function GoodsQuotationContent() {
 
   // ── Product picker ─────────────────────────────────────────────────────────
   function openProductPicker() {
-    setPickerStep("catalog")
-    setSelectedCatalog(null)
-    setVariants([])
-    setCatalogSearch("")
+    setPickerStep("item")
+    setSelectedItem(null)
+    setItemSearch("")
     productPickerRef.current?.showModal()
   }
 
-  function selectCatalog(c: Catalog) {
-    setSelectedCatalog(c)
+  function selectItem(item: SalesItem) {
+    if (variantsOf(item._id).length === 0) {
+      addVariantToItems(item, item)
+      return
+    }
+    setSelectedItem(item)
     setPickerStep("variant")
-    fetchVariants(c._id)
   }
 
-  function addVariantToItems(v: Variant) {
+  function addVariantToItems(v: SalesItem, parent?: SalesItem | null) {
+    const parentItem = parent ?? selectedItem
+    const unitSymbol = typeof v.unit === "string" ? v.unit : (v.unit?.symbol || "pcs")
     const existing = items.findIndex((it) => it.productId === v._id)
     if (existing >= 0) {
       setItems((prev) => prev.map((it, i) => i === existing ? { ...it, qty: it.qty + 1, subTotal: calcItemSubtotal({ ...it, qty: it.qty + 1 }) } : it))
     } else {
       const newItem: QuotationItem = {
         productId: v._id,
-        catalogId: selectedCatalog?._id ?? "",
-        productName: `${selectedCatalog?.name ?? ""} - ${v.variantName}`,
-        variantName: v.variantName,
+        itemId: parentItem?._id ?? v._id,
+        productName: v.parentItem ? `${parentItem?.productName ?? ""}${v.variantName ? ` - ${v.variantName}` : ""}` : (v.productName ?? ""),
+        variantName: v.variantName ?? "",
         qty: 1,
-        unit: selectedCatalog?.unit ?? "pcs",
+        unit: unitSymbol,
         unitPrice: v.sellingPrice ?? 0,
         discountType: (v.discountType ?? "none") as any,
         discountValue: v.discountValue ?? 0,
@@ -466,12 +457,12 @@ function GoodsQuotationContent() {
   const inp = "text-black w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"
   const lbl = "block text-xs font-semibold text-slate-600 mb-1"
 
-  const filteredCatalogs = catalogSearch.trim()
-    ? catalogs.filter((c) =>
-      c.name.toLowerCase().includes(catalogSearch.toLowerCase()) ||
-      c.category?.toLowerCase().includes(catalogSearch.toLowerCase())
+  const filteredItems = itemSearch.trim()
+    ? parentItems.filter((c) =>
+      c.productName?.toLowerCase().includes(itemSearch.toLowerCase()) ||
+      c.category?.toLowerCase().includes(itemSearch.toLowerCase())
     )
-    : catalogs
+    : parentItems
 
   return (
     <>
@@ -757,7 +748,7 @@ function GoodsQuotationContent() {
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-10 mx-auto mb-2 text-slate-300">
                     <path strokeLinecap="round" strokeLinejoin="round" d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z" />
                   </svg>
-                  Klik &quot;Tambah Barang&quot; untuk memilih produk dari katalog
+                  Klik &quot;Tambah Barang&quot; untuk memilih item atau variannya
                 </div>
               ) : (
                 <div className="border border-slate-100 rounded-xl overflow-hidden">
@@ -942,16 +933,16 @@ function GoodsQuotationContent() {
           <div className="bg-slate-800 px-6 py-4 flex items-center justify-between flex-shrink-0">
             <div>
               <h3 className="text-lg font-bold text-white">
-                {pickerStep === "catalog" ? "Pilih Katalog" : `Pilih Varian — ${selectedCatalog?.name}`}
+                {pickerStep === "item" ? "Pilih Item" : `Pilih Varian — ${selectedItem?.productName}`}
               </h3>
               <p className="text-slate-400 text-xs">
-                {pickerStep === "catalog" ? "Klik katalog untuk melihat varian" : "Klik varian untuk ditambahkan ke quotation"}
+                {pickerStep === "item" ? "Klik item untuk memilih item atau variannya" : "Klik varian untuk ditambahkan ke quotation"}
               </p>
             </div>
             {pickerStep === "variant" && (
               <button
                 type="button"
-                onClick={() => { setPickerStep("catalog"); setSelectedCatalog(null) }}
+                onClick={() => { setPickerStep("item"); setSelectedItem(null) }}
                 className="text-slate-400 hover:text-white text-sm font-semibold transition-colors"
               >
                 ← Kembali
@@ -960,45 +951,48 @@ function GoodsQuotationContent() {
           </div>
 
           <div className="p-4 border-b border-slate-100 flex-shrink-0">
-            {pickerStep === "catalog" && (
+            {pickerStep === "item" && (
               <input
                 type="search"
-                placeholder="Cari katalog…"
-                value={catalogSearch}
-                onChange={(e) => setCatalogSearch(e.target.value)}
+                placeholder="Cari item…"
+                value={itemSearch}
+                onChange={(e) => setItemSearch(e.target.value)}
                 className="text-black w-full border border-slate-200 rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"
               />
             )}
           </div>
 
           <div className="overflow-y-auto flex-1">
-            {pickerStep === "catalog" ? (
+            {pickerStep === "item" ? (
               <div className="p-4 grid grid-cols-2 gap-3">
-                {filteredCatalogs.map((c) => (
-                  <button
-                    key={c._id}
-                    type="button"
-                    onClick={() => selectCatalog(c)}
-                    className="text-left p-4 bg-white border border-slate-100 rounded-xl hover:border-teal-300 hover:bg-teal-50 transition-all group"
-                  >
-                    <p className="font-semibold text-slate-800 group-hover:text-teal-700 text-sm">{c.name}</p>
-                    {c.category && <p className="text-xs text-slate-400 mt-0.5">{c.category}</p>}
-                    <p className="text-xs text-slate-300 mt-1 font-mono">{c.catalogCode}</p>
-                  </button>
-                ))}
-                {filteredCatalogs.length === 0 && (
-                  <div className="col-span-2 text-center py-10 text-slate-400 text-sm">Tidak ada katalog</div>
+                {filteredItems.map((c) => {
+                  const variantCount = variantsOf(c._id).length
+                  return (
+                    <button
+                      key={c._id}
+                      type="button"
+                      onClick={() => selectItem(c)}
+                      className="text-left p-4 bg-white border border-slate-100 rounded-xl hover:border-teal-300 hover:bg-teal-50 transition-all group"
+                    >
+                      <p className="font-semibold text-slate-800 group-hover:text-teal-700 text-sm">{c.productName}</p>
+                      {c.category && <p className="text-xs text-slate-400 mt-0.5">{c.category}</p>}
+                      <p className="text-xs text-slate-300 mt-1 font-mono">
+                        {variantCount > 0 ? `${variantCount} varian` : c.productId}
+                      </p>
+                    </button>
+                  )
+                })}
+                {filteredItems.length === 0 && (
+                  <div className="col-span-2 text-center py-10 text-slate-400 text-sm">Tidak ada item</div>
                 )}
               </div>
             ) : (
               <div className="p-4">
-                {variantsLoading ? (
-                  <div className="flex justify-center py-10"><span className="loading loading-spinner loading-md text-teal-600" /></div>
-                ) : variants.length === 0 ? (
+                {variantsOf(selectedItem?._id ?? "").length === 0 ? (
                   <div className="text-center py-10 text-slate-400 text-sm">Tidak ada varian tersedia</div>
                 ) : (
                   <div className="flex flex-col gap-2">
-                    {variants.map((v) => {
+                    {variantsOf(selectedItem?._id ?? "").map((v) => {
                       const alreadyAdded = items.some((it) => it.productId === v._id)
                       return (
                         <button
@@ -1008,7 +1002,7 @@ function GoodsQuotationContent() {
                           className={`flex items-center justify-between p-4 border rounded-xl text-left transition-all ${alreadyAdded ? "border-teal-300 bg-teal-50" : "border-slate-100 bg-white hover:border-teal-300 hover:bg-teal-50"}`}
                         >
                           <div>
-                            <p className="font-semibold text-slate-800 text-sm">{v.variantName}</p>
+                            <p className="font-semibold text-slate-800 text-sm">{v.variantName || v.productName}</p>
                             <p className="text-xs text-slate-400 font-mono mt-0.5">{v.productId}</p>
                           </div>
                           <div className="text-right">

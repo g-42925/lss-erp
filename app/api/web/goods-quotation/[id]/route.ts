@@ -4,7 +4,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import GoodsQuotation from '@/models/GoodsQuotation';
 import Customer from '@/models/Customer';
 import Product from '@/models/Product';
-import SalesCatalog from '@/models/SalesCatalog';
 
 // ─── GET /api/web/goods-quotation/[id] ───────────────────────────────────────
 export async function GET(
@@ -18,7 +17,7 @@ export async function GET(
     const quotation = await GoodsQuotation.findById(id)
       .populate({ path: 'customerId', model: Customer })
       .populate({ path: 'items.productId', model: Product })
-      .populate({ path: 'items.catalogId', model: SalesCatalog })
+      .populate({ path: 'items.itemId', model: Product })
       .lean();
 
     if (!quotation) {
@@ -48,7 +47,7 @@ export async function PUT(
     )
       .populate({ path: 'customerId', model: Customer })
       .populate({ path: 'items.productId', model: Product })
-      .populate({ path: 'items.catalogId', model: SalesCatalog });
+      .populate({ path: 'items.itemId', model: Product });
 
     if (!quotation) {
       return NextResponse.json({ error: true, message: 'Quotation tidak ditemukan', result: null, noResult: true });

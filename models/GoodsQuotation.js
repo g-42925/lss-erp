@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 /**
  * GoodsQuotation — Quotation untuk penjualan barang (product/goods).
  * Berbeda dengan Quotation yang digunakan untuk layanan/jasa (service).
- * Setiap GoodsQuotation memiliki satu atau lebih item barang dari katalog.
+ * Setiap GoodsQuotation memiliki satu atau lebih item barang (item atau variannya).
  */
 const GoodsQuotationSchema = new mongoose.Schema(
   {
@@ -35,9 +35,9 @@ const GoodsQuotationSchema = new mongoose.Schema(
           ref: 'Product',
           required: true,
         },
-        catalogId: {
+        itemId: {
           type: mongoose.Schema.Types.ObjectId,
-          ref: 'SalesCatalog',
+          ref: 'Product',
           required: false,
         },
         productName: { type: String, required: true },

@@ -5,7 +5,6 @@ import Companie from '@/models/Companie';
 import GoodsQuotation from '@/models/GoodsQuotation';
 import Customer from '@/models/Customer';
 import Product from '@/models/Product';
-import SalesCatalog from '@/models/SalesCatalog';
 
 // ─── GET /api/web/goods-quotation?id=<masterAccountId> ───────────────────────
 export async function GET(request: NextRequest) {
@@ -15,7 +14,7 @@ export async function GET(request: NextRequest) {
     const masterAccountId = url.searchParams.get('id');
     const customerName = url.searchParams.get('customerName')?.trim();
     const status = url.searchParams.get('status')?.trim();
-    const catalogId = url.searchParams.get('catalogId')?.trim();
+    const itemId = url.searchParams.get('itemId')?.trim();
 
     if (!masterAccountId) {
       return NextResponse.json({ error: true, message: 'id wajib diisi', result: [], noResult: true });
@@ -30,8 +29,8 @@ export async function GET(request: NextRequest) {
 
     if (status) filter.status = status;
 
-    if (catalogId) {
-      filter['items.catalogId'] = catalogId;
+    if (itemId) {
+      filter['items.itemId'] = itemId;
     }
 
     if (customerName) {
@@ -52,7 +51,7 @@ export async function GET(request: NextRequest) {
     const quotations = await GoodsQuotation.find(filter)
       .populate({ path: 'customerId', model: Customer })
       .populate({ path: 'items.productId', model: Product })
-      .populate({ path: 'items.catalogId', model: SalesCatalog })
+      .populate({ path: 'items.itemId', model: Product })
       .sort({ createdAt: -1 })
       .lean();
 

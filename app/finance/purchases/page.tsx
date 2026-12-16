@@ -359,9 +359,9 @@ export default function PurchasesApproval() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div className="flex flex-wrap items-center gap-2">
                 {[
-                  { value: "product", label: "Sell" },
+                  { value: "product", label: "Goods" },
                   { value: "service", label: "Service" },
-                  { value: "procurement", label: "Procurement" },
+                  { value: "procurement", label: "Own Usage" },
                 ].map(({ value, label }) => (
                   <button
                     key={value}

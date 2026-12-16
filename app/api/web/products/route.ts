@@ -4,7 +4,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { S3Client, PutObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import Product from '@/models/Product'
 import Companie from '@/models/Companie'
-import SalesCatalog from '@/models/SalesCatalog'
 import PredefinedUnit from '@/models/PredefinedUnit'
 import "@/models/Tax"
 
@@ -263,10 +262,11 @@ export async function POST(request: NextRequest) {
           result: null
         });
 
-      // ─── addVariant: create a Product variant linked to a SalesCatalog ───────
+      // ─── addVariant: buat item baru, atau varian yang terhubung ke item induk ─
       case 'addVariant': {
-        const catalogId = formData.get('catalogId') as string;
+        const parentItemId = (formData.get('parentItemId') as string)?.trim() || '';
         const variantName = formData.get('variantName') as string;
+        const productName = (formData.get('productName') as string || '').trim();
         const variantSellingPrice = formData.get('sellingPrice') as string;
         const variantApplicableTax = formData.get('applicableTax') as string;
         const variantTaxType = formData.get('sellingPriceTaxType') as string;
@@ -282,14 +282,21 @@ export async function POST(request: NextRequest) {
         const subCategory = (formData.get('subCategory') as string || '').trim();
         const brand = (formData.get('brand') as string || '').trim();
 
-        const catalog = catalogId ? await SalesCatalog.findById(catalogId) : null;
-        if (catalogId && !catalog) {
-          return NextResponse.json({ noResult: true, message: 'Catalog not found', result: null, error: true });
-        }
-
         const rCompany = await Companie.findOne({ masterAccountId: formData.get('id') });
         if (!rCompany) {
           return NextResponse.json({ noResult: true, message: 'Company not found', result: null, error: true });
+        }
+
+        const parentItem = parentItemId
+          ? await Product.findOne({
+              _id: parentItemId,
+              productOf: rCompany._id,
+              isSalesItem: true,
+              $or: [{ parentItem: { $exists: false } }, { parentItem: null }],
+            })
+          : null;
+        if (parentItemId && !parentItem) {
+          return NextResponse.json({ noResult: true, message: 'Item not found', result: null, error: true });
         }
 
         let unitDoc: any = null;
@@ -309,21 +316,21 @@ export async function POST(request: NextRequest) {
         }
 
         const variantProductId = `VAR-${String(Date.now()).slice(-7)}`;
-        const resolvedUnitSymbol = unitDoc?.symbol || catalog?.unit || 'pcs';
+        const resolvedUnitSymbol = unitDoc?.symbol || parentItem?.unit || 'pcs';
         const resolvedFtbSymbol = ftbDoc?.symbol || resolvedUnitSymbol;
-        const resolvedCategory = category || catalog?.category || '';
-        const resolvedSubCategory = subCategory || catalog?.subCategory || '';
-        const resolvedBrand = brand || catalog?.brand || '';
+        const resolvedCategory = category || parentItem?.category || '';
+        const resolvedSubCategory = subCategory || parentItem?.subCategory || '';
+        const resolvedBrand = brand || parentItem?.brand || '';
         const resolvedVariantName = (variantName || '').trim();
-        const generatedName = [resolvedCategory, resolvedSubCategory, resolvedBrand].filter(Boolean).join(' ') || resolvedVariantName || 'Item';
+        const generatedName = productName || [resolvedCategory, resolvedSubCategory, resolvedBrand].filter(Boolean).join(' ') || resolvedVariantName || 'Item';
 
         const variantProduct = await Product.create({
-          productName: catalog ? `${catalog.name}${resolvedVariantName ? ` - ${resolvedVariantName}` : ''}` : generatedName,
+          productName: parentItem ? `${parentItem.productName}${resolvedVariantName ? ` - ${resolvedVariantName}` : ''}` : generatedName,
           productId: variantProductId,
           category: resolvedCategory,
           subCategory: resolvedSubCategory,
-          description: catalog?.description || catalog?.name || generatedName,
-          image: catalog?.image || '',
+          description: parentItem?.description || generatedName,
+          image: parentItem?.image || '',
           brand: resolvedBrand,
           conversionRatioX: resolvedUnitSymbol,
           conversionRatioY: resolvedFtbSymbol,
@@ -343,22 +350,21 @@ export async function POST(request: NextRequest) {
           safetyStock: Number(variantSafetyStock) || 0,
           isUncertainCost: variantIsUncertainCost,
           nonPerishable: variantNonPerishable,
-          ...(catalog ? { catalogId: catalog._id } : {}),
+          ...(parentItem ? { parentItem: parentItem._id } : {}),
           isSalesItem: true,
-          variantName: resolvedVariantName || generatedName,
+          variantName: parentItem ? resolvedVariantName : '',
           ...(unitDoc ? { unit: unitDoc._id } : {}),
           ...(ftbDoc ? { ftb: ftbDoc._id } : {}),
         });
 
         const populatedVariant = await Product.findById(variantProduct._id).populate('unit').populate('ftb');
 
-        return NextResponse.json({ noResult: false, message: 'Variant added', result: populatedVariant, error: false });
+        return NextResponse.json({ noResult: false, message: parentItem ? 'Variant added' : 'Item added', result: populatedVariant, error: false });
       }
 
-      // ─── updateVariant: update a Product variant linked to a SalesCatalog ───
+      // ─── updateVariant: update item atau varian ─────────────────────────────
       case 'updateVariant': {
         const xId = formData.get('xId') as string;
-        const catalogId = formData.get('catalogId') as string;
         const variantName = formData.get('variantName') as string;
         const variantSellingPrice = formData.get('sellingPrice') as string;
         const variantApplicableTax = formData.get('applicableTax') as string;
@@ -376,6 +382,7 @@ export async function POST(request: NextRequest) {
         const hasCategory = formData.has('category');
         const hasSubCategory = formData.has('subCategory');
         const hasBrand = formData.has('brand');
+        const hasProductName = formData.has('productName');
         const category = (formData.get('category') as string || '').trim();
         const subCategory = (formData.get('subCategory') as string || '').trim();
         const brand = (formData.get('brand') as string || '').trim();
@@ -409,15 +416,19 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        const catalog = catalogId ? await SalesCatalog.findById(catalogId) : null;
+        const parentItem = existingVariant.parentItem ? await Product.findById(existingVariant.parentItem) : null;
         const generatedName = [resolvedCategory, resolvedSubCategory, resolvedBrand].filter(Boolean).join(' ') || resolvedVariantName || existingVariant.productName || 'Item';
+        const submittedName = hasProductName ? (formData.get('productName') as string || '').trim() : '';
+        const resolvedProductName = parentItem
+          ? `${parentItem.productName}${resolvedVariantName ? ` - ${resolvedVariantName}` : ''}`
+          : (submittedName || existingVariant.productName || generatedName);
         const updateFields: Record<string, any> = {
-          ...(resolvedVariantName ? { variantName: resolvedVariantName } : {}),
+          ...(parentItem && resolvedVariantName ? { variantName: resolvedVariantName } : {}),
           ...(hasCategory ? { category: resolvedCategory } : {}),
           ...(hasSubCategory ? { subCategory: resolvedSubCategory } : {}),
           ...(hasBrand ? { brand: resolvedBrand } : {}),
           isSalesItem: true,
-          productName: catalog ? `${catalog.name}${resolvedVariantName ? ` - ${resolvedVariantName}` : ''}` : (formData.get('productName') as string) || generatedName,
+          productName: resolvedProductName,
           applicableTax: variantApplicableTax || 'none',
           sellingPriceTaxType: variantTaxType || 'inclusive',
           sellingPrice: Number(variantSellingPrice) || 0,
@@ -472,6 +483,14 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ noResult: true, message: 'Variant not found', result: null, error: true });
         }
 
+        if (!parentItem && existingVariant.productName !== resolvedProductName) {
+          const children = await Product.find({ parentItem: existingVariant._id });
+          await Promise.all(children.map((child: any) => Product.updateOne(
+            { _id: child._id },
+            { $set: { productName: `${resolvedProductName}${child.variantName ? ` - ${child.variantName}` : ''}` } }
+          )));
+        }
+
         return NextResponse.json({ noResult: false, message: 'Variant updated', result: updatedVariant, error: false });
       }
     }
@@ -491,7 +510,6 @@ export async function GET(request: NextRequest) {
   const xId = url.searchParams.get('xid')
   const id = url.searchParams.get("id")
   const type = url.searchParams.get("type")
-  const catalogId = url.searchParams.get("catalogId")
   const salesItems = url.searchParams.get("salesItems")
 
   try {
@@ -502,15 +520,13 @@ export async function GET(request: NextRequest) {
         masterAccountId: id
       })
 
-      // ─── Fetch variants for a specific catalog / all sales items ────────────
-      if (catalogId || salesItems) {
-        const match: Record<string, any> = catalogId
-          ? { productOf: company._id, catalogId: new (await import('mongoose')).default.Types.ObjectId(catalogId) }
-          : {
-              productOf: company._id,
-              productType: 'good',
-              $or: [{ catalogId: { $exists: true, $ne: null } }, { isSalesItem: true }],
-            }
+      // ─── Fetch all sales items (item induk beserta variannya) ───────────────
+      if (salesItems) {
+        const match: Record<string, any> = {
+          productOf: company._id,
+          productType: 'good',
+          $or: [{ isSalesItem: true }, { parentItem: { $exists: true, $ne: null } }],
+        }
         const variants = await Product.aggregate([
           { $match: match },
           {

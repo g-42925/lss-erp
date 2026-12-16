@@ -28,10 +28,10 @@ const ProductSchema = new mongoose.Schema({
   packagingId: { type: String, required: false },
   reorderPoint: { type: Number, required: false, default: 0 },
   safetyStock: { type: Number, required: false, default: 0 },
-  // ─── Catalog-variant fields ────────────────────────────────────────────────
-  // catalogId: reference ke SalesCatalog parent (hanya ada jika produk ini
-  // adalah varian dari sebuah katalog sales)
-  catalogId: { type: mongoose.Schema.Types.ObjectId, ref: 'SalesCatalog', required: false },
+  // ─── Item-variant fields ───────────────────────────────────────────────────
+  // parentItem: reference ke Product induk (hanya ada jika produk ini
+  // adalah varian dari sebuah item penjualan)
+  parentItem: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: false },
   variantName: { type: String, required: false, default: '' },
   isSalesItem: { type: Boolean, required: false, default: false },
   brand: { type: String, required: false, default: '' },
