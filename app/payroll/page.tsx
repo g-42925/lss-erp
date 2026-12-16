@@ -151,11 +151,6 @@ export default function PayrollPage() {
 
   return (
     <div className="min-h-full p-6 flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Payroll</h1>
-        <p className="text-sm text-gray-500">Data penggajian dari entri cashflow dengan tanda payroll</p>
-      </div>
-
       <div className="bg-white border-t-4 border-blue-900 rounded-b-xl shadow-sm flex flex-col flex-1">
         <div className="p-5 flex flex-col sm:flex-row gap-3 border-b border-gray-100">
           <select
