@@ -163,6 +163,7 @@ export default function CashflowReportPage() {
 		payroll: false
 	});
 	const [editSaving, setEditSaving] = useState(false);
+	const [payrollTogglingId, setPayrollTogglingId] = useState<string | null>(null);
 
 	// Modal Delete state
 	const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -588,6 +589,54 @@ export default function CashflowReportPage() {
 		});
 
 		setShowEditModal(true);
+	}
+
+	async function togglePayroll(t: CashflowTransaction) {
+		if (payrollTogglingId) return;
+		setPayrollTogglingId(t._id);
+		const accountType = mode === 'bank' ? 'bank' : 'cash';
+		const nonCashDst = accountType === 'bank' &&
+			(t.nonCashDstAccountNumber || t.nonCashDstDescription)
+			? {
+				accountNumber: t.nonCashDstAccountNumber,
+				description: t.nonCashDstDescription
+			}
+			: null;
+		try {
+			const res = await fetch('/api/web/finance/reports/cashflow', {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					id: t._id,
+					masterAccountId,
+					accountType: accountType === 'cash' ? 'Cash' : 'Bank',
+					bankAccountId: accountType === 'bank' ? (t.bankAccountId || null) : null,
+					type: t.type,
+					amount: t.amount,
+					reference: t.type === 'initial' ? t.reference.split('-')[0] : t.reference,
+					date: new Date(t.date).toISOString().split('T')[0],
+					time: t.time || getCurrentTime(),
+					from: t.type === 'in' ? (t.from || '') : undefined,
+					to: t.type === 'out' ? (t.to || '') : undefined,
+					nonCashDst,
+					coaId: t.coaId || null,
+					payroll: !t.payroll
+				})
+			});
+			const json = await res.json();
+			if (json.error) {
+				alert(json.message);
+			}
+			else {
+				fetchCashflow();
+			}
+		}
+		catch (e: any) {
+			alert('Error: ' + e.message);
+		}
+		finally {
+			setPayrollTogglingId(null);
+		}
 	}
 
 	// function openEditModal(t: any) {
@@ -1242,6 +1291,24 @@ export default function CashflowReportPage() {
 																				<path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
 																			</svg>
 																			Edit Entri
+																		</button>
+																	</li>
+																	<li>
+																		<button
+																			type="button"
+																			disabled={payrollTogglingId === t._id}
+																			onClick={() => togglePayroll(t)}
+																			className={`text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2 disabled:opacity-50 ${t.payroll
+																				? 'text-slate-600 hover:bg-slate-100 hover:text-slate-700'
+																				: 'text-sky-700 hover:bg-sky-50 hover:text-sky-800'
+																				}`}
+																		>
+																			<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																				<path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+																			</svg>
+																			{payrollTogglingId === t._id
+																				? 'Menyimpan...'
+																				: t.payroll ? 'Hapus Tanda Payroll' : 'Tandai Payroll'}
 																		</button>
 																	</li>
 																	<li>
