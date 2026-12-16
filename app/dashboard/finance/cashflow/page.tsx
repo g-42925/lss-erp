@@ -602,6 +602,8 @@ export default function CashflowReportPage() {
 				description: t.nonCashDstDescription
 			}
 			: null;
+		const nextPayroll = !t.payroll;
+		setTransactions(prev => prev.map(x => x._id === t._id ? { ...x, payroll: nextPayroll } : x));
 		try {
 			const res = await fetch('/api/web/finance/reports/cashflow', {
 				method: 'PUT',
@@ -620,18 +622,17 @@ export default function CashflowReportPage() {
 					to: t.type === 'out' ? (t.to || '') : undefined,
 					nonCashDst,
 					coaId: t.coaId || null,
-					payroll: !t.payroll
+					payroll: nextPayroll
 				})
 			});
 			const json = await res.json();
 			if (json.error) {
+				setTransactions(prev => prev.map(x => x._id === t._id ? { ...x, payroll: t.payroll } : x));
 				alert(json.message);
-			}
-			else {
-				fetchCashflow();
 			}
 		}
 		catch (e: any) {
+			setTransactions(prev => prev.map(x => x._id === t._id ? { ...x, payroll: t.payroll } : x));
 			alert('Error: ' + e.message);
 		}
 		finally {
