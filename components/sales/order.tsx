@@ -61,6 +61,8 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
   const [refundMaxQty, setRefundMaxQty] = useState<number>(0)
   const [refundInputQty, setRefundInputQty] = useState<number>(1)
   const [refundApprovalCode, setRefundApprovalCode] = useState<string>("")
+  const [refundReason, setRefundReason] = useState<string>("defective")
+  const [refundReasonNote, setRefundReasonNote] = useState<string>("")
   const [editingCart, setEditingCart] = useState<any[]>([])
   const [editingDiscountType, setEditingDiscountType] = useState("none")
   const [editingDiscountValue, setEditingDiscountValue] = useState(0)
@@ -575,6 +577,8 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
     setRefundMaxQty(availableToRefund);
     setRefundInputQty(1);
     setRefundApprovalCode("");
+    setRefundReason("defective");
+    setRefundReasonNote("");
     refundModalRef.current?.showModal();
   }
 
@@ -626,6 +630,8 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
       warehouseId: refundTargetItem.warehouseId,
       qty: refundInputQty,
       refundAmount: refundAmount,
+      reason: refundReason,
+      reasonNote: refundReasonNote,
       approvalCode: refundApprovalCode,
       creatorId: userId,
       creatorName: userName
@@ -2660,6 +2666,34 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
                     Max: {refundMaxQty}
                   </div>
                 </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-700">Alasan Retur</label>
+                <select
+                  className="select select-bordered w-full bg-white border-gray-300 focus:border-red-500 font-medium text-gray-900"
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  required
+                >
+                  <option value="defective">Barang cacat / rusak</option>
+                  <option value="wrong_item">Barang salah kirim</option>
+                  <option value="damaged">Rusak saat pengiriman</option>
+                  <option value="expired">Kedaluwarsa</option>
+                  <option value="changed_mind">Berubah pikiran</option>
+                  <option value="other">Lainnya</option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-700">Catatan Retur (opsional)</label>
+                <input
+                  type="text"
+                  className="input input-bordered w-full bg-gray-50 border-gray-300 focus:border-red-500 text-gray-900"
+                  value={refundReasonNote}
+                  onChange={(e) => setRefundReasonNote(e.target.value)}
+                  placeholder="Detail kondisi barang..."
+                />
               </div>
 
               <div className="flex flex-col gap-2">

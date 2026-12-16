@@ -12,6 +12,8 @@ interface RefundEntry {
   productId?: { productName: string }
   warehouseId?: { name: string; locationId?: { name: string } }
   qty: number
+  reason?: string
+  reasonNote?: string
   storedBackQty?: number
   exitedQty?: number
   refundAmount: number
@@ -140,6 +142,15 @@ export default function RefundLog() {
     return <span className="badge badge-warning">Refunded</span>
   }
 
+  const REASON_LABELS: Record<string, string> = {
+    defective: 'Cacat / rusak',
+    wrong_item: 'Salah kirim',
+    damaged: 'Rusak saat kirim',
+    expired: 'Kedaluwarsa',
+    changed_mind: 'Berubah pikiran',
+    other: 'Lainnya'
+  }
+
   return (
     <div className="h-full p-3 md:p-6 flex flex-col gap-3 text-black">
       <div className="flex justify-between items-center">
@@ -165,6 +176,7 @@ export default function RefundLog() {
                   <th>Product</th>
                   <th>Warehouse</th>
                   <th>Refunded Qty</th>
+                  <th>Reason</th>
                   <th>Stored Back</th>
                   <th>Exited</th>
                   <th>Remaining</th>
@@ -186,6 +198,10 @@ export default function RefundLog() {
                       <td>{x.productId?.productName || '-'}</td>
                       <td>{x.warehouseId?.name || x.warehouseId?.locationId?.name || '-'}</td>
                       <td>{x.qty}</td>
+                      <td>
+                        <span className="badge badge-ghost">{REASON_LABELS[x.reason || 'other'] || 'Lainnya'}</span>
+                        {x.reasonNote ? <div className="text-xs text-gray-400 mt-1">{x.reasonNote}</div> : null}
+                      </td>
                       <td>{storedBack}</td>
                       <td>{exited}</td>
                       <td>

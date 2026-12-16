@@ -33,6 +33,7 @@ const ProductSchema = new mongoose.Schema({
   // adalah varian dari sebuah katalog sales)
   catalogId: { type: mongoose.Schema.Types.ObjectId, ref: 'SalesCatalog', required: false },
   variantName: { type: String, required: false, default: '' },
+  isSalesItem: { type: Boolean, required: false, default: false },
   brand: { type: String, required: false, default: '' },
   alias: { type: String, required: false },
   unit: { type: mongoose.Schema.Types.ObjectId, ref: 'PredefinedUnit', required: false },

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import RefundLog from '@/models/RefundLog';
 import Order from '@/models/Order';
+import Deliverie from '@/models/Deliverie';
 import Batches from '@/models/Batche';
 import Product from '@/models/Product';
 import Warehouse from '@/models/Warehouse';
@@ -78,6 +79,51 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: true, message: "Product not found" });
     }
 
+    const returnQty = Number(params.qty);
+    if (!Number.isFinite(returnQty) || returnQty <= 0) {
+      return NextResponse.json({ error: true, message: "Jumlah retur tidak valid" });
+    }
+
+    // Sold/delivered qty for this product on this order (aggregate all non-void deliveries)
+    const deliveries = await Deliverie.find({
+      companyId: order.companyId,
+      salesOrderNumber: order.salesOrderNumber,
+      void: { $ne: true }
+    });
+    const deliveredQty = deliveries.reduce((sum, d) => {
+      const item = (d.items || []).find(
+        (i: any) => i.productId?.toString() === params.productId?.toString()
+      );
+      return sum + (item ? Number(item.qty) || 0 : 0);
+    }, 0);
+
+    // Qty already returned/refunded for this order + product
+    const previousReturns = await RefundLog.find({
+      salesOrderId: order._id,
+      productId: params.productId
+    });
+    const alreadyReturnedQty = previousReturns.reduce((sum, r) => sum + (r.qty || 0), 0);
+
+    const availableQty = deliveredQty - alreadyReturnedQty;
+    if (deliveredQty <= 0) {
+      return NextResponse.json({ error: true, message: "Produk ini tidak ada di pengiriman order" });
+    }
+    if (returnQty > availableQty) {
+      return NextResponse.json({
+        error: true,
+        message: `Jumlah retur melebihi sisa yang bisa diretur. Dikirim: ${deliveredQty}, sudah diretur: ${alreadyReturnedQty}, sisa: ${availableQty}`
+      });
+    }
+
+    if (params.refundAmount === undefined || Number(params.refundAmount) <= 0) {
+      return NextResponse.json({ error: true, message: "Nilai refund tidak valid" });
+    }
+
+    const REASONS = ['defective', 'wrong_item', 'damaged', 'expired', 'changed_mind', 'other'];
+    if (!params.reason || !REASONS.includes(params.reason)) {
+      return NextResponse.json({ error: true, message: "Alasan retur wajib dipilih" });
+    }
+
     let calculatedUnitCost = 0;
     const [_productAgg] = await Product.aggregate([
       { $match: { _id: product._id } },
@@ -128,6 +174,8 @@ export async function POST(request: NextRequest) {
       warehouseId: params.warehouseId,
       qty: params.qty,
       refundAmount: params.refundAmount,
+      reason: params.reason,
+      reasonNote: params.reasonNote || '',
       status: 'refunded',
       unitCost: calculatedUnitCost,
       createdAt: new Date(),

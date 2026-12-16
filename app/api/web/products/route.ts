@@ -278,13 +278,12 @@ export async function POST(request: NextRequest) {
         const variantNonPerishable = formData.get('nonPerishable') === 'true';
         const variantUnitId = (formData.get('unit') as string)?.trim() || '';
         const variantFtbId = (formData.get('ftb') as string)?.trim() || '';
+        const category = (formData.get('category') as string || '').trim();
+        const subCategory = (formData.get('subCategory') as string || '').trim();
+        const brand = (formData.get('brand') as string || '').trim();
 
-        if (!catalogId || !variantName) {
-          return NextResponse.json({ noResult: true, message: 'catalogId and variantName are required', result: null, error: true });
-        }
-
-        const catalog = await SalesCatalog.findById(catalogId);
-        if (!catalog) {
+        const catalog = catalogId ? await SalesCatalog.findById(catalogId) : null;
+        if (catalogId && !catalog) {
           return NextResponse.json({ noResult: true, message: 'Catalog not found', result: null, error: true });
         }
 
@@ -310,17 +309,22 @@ export async function POST(request: NextRequest) {
         }
 
         const variantProductId = `VAR-${String(Date.now()).slice(-7)}`;
-        const resolvedUnitSymbol = unitDoc?.symbol || catalog.unit || 'pcs';
+        const resolvedUnitSymbol = unitDoc?.symbol || catalog?.unit || 'pcs';
         const resolvedFtbSymbol = ftbDoc?.symbol || resolvedUnitSymbol;
+        const resolvedCategory = category || catalog?.category || '';
+        const resolvedSubCategory = subCategory || catalog?.subCategory || '';
+        const resolvedBrand = brand || catalog?.brand || '';
+        const resolvedVariantName = (variantName || '').trim();
+        const generatedName = [resolvedCategory, resolvedSubCategory, resolvedBrand].filter(Boolean).join(' ') || resolvedVariantName || 'Item';
 
         const variantProduct = await Product.create({
-          productName: `${catalog.name} - ${variantName}`,
+          productName: catalog ? `${catalog.name}${resolvedVariantName ? ` - ${resolvedVariantName}` : ''}` : generatedName,
           productId: variantProductId,
-          category: catalog.category || '',
-          subCategory: catalog.subCategory || '',
-          description: catalog.description || catalog.name,
-          image: catalog.image || '',
-          brand: catalog.brand || '',
+          category: resolvedCategory,
+          subCategory: resolvedSubCategory,
+          description: catalog?.description || catalog?.name || generatedName,
+          image: catalog?.image || '',
+          brand: resolvedBrand,
           conversionRatioX: resolvedUnitSymbol,
           conversionRatioY: resolvedFtbSymbol,
           warehouseUnit: resolvedUnitSymbol,
@@ -339,8 +343,9 @@ export async function POST(request: NextRequest) {
           safetyStock: Number(variantSafetyStock) || 0,
           isUncertainCost: variantIsUncertainCost,
           nonPerishable: variantNonPerishable,
-          catalogId: catalog._id,
-          variantName,
+          ...(catalog ? { catalogId: catalog._id } : {}),
+          isSalesItem: true,
+          variantName: resolvedVariantName || generatedName,
           ...(unitDoc ? { unit: unitDoc._id } : {}),
           ...(ftbDoc ? { ftb: ftbDoc._id } : {}),
         });
@@ -368,10 +373,25 @@ export async function POST(request: NextRequest) {
         const hasFtbParam = formData.has('ftb');
         const variantUnitId = (formData.get('unit') as string)?.trim() || '';
         const variantFtbId = (formData.get('ftb') as string)?.trim() || '';
+        const hasCategory = formData.has('category');
+        const hasSubCategory = formData.has('subCategory');
+        const hasBrand = formData.has('brand');
+        const category = (formData.get('category') as string || '').trim();
+        const subCategory = (formData.get('subCategory') as string || '').trim();
+        const brand = (formData.get('brand') as string || '').trim();
 
-        if (!xId || !variantName) {
-          return NextResponse.json({ noResult: true, message: 'xId and variantName are required', result: null, error: true });
+        if (!xId) {
+          return NextResponse.json({ noResult: true, message: 'xId is required', result: null, error: true });
         }
+
+        const existingVariant = await Product.findById(xId);
+        if (!existingVariant) {
+          return NextResponse.json({ noResult: true, message: 'Variant not found', result: null, error: true });
+        }
+        const resolvedVariantName = (variantName || existingVariant.variantName || '').trim();
+        const resolvedCategory = hasCategory ? category : (existingVariant.category || '');
+        const resolvedSubCategory = hasSubCategory ? subCategory : (existingVariant.subCategory || '');
+        const resolvedBrand = hasBrand ? brand : (existingVariant.brand || '');
 
         let unitDoc: any = null;
         if (hasUnitParam && variantUnitId) {
@@ -390,9 +410,14 @@ export async function POST(request: NextRequest) {
         }
 
         const catalog = catalogId ? await SalesCatalog.findById(catalogId) : null;
+        const generatedName = [resolvedCategory, resolvedSubCategory, resolvedBrand].filter(Boolean).join(' ') || resolvedVariantName || existingVariant.productName || 'Item';
         const updateFields: Record<string, any> = {
-          variantName,
-          productName: catalog ? `${catalog.name} - ${variantName}` : (formData.get('productName') as string) || variantName,
+          ...(resolvedVariantName ? { variantName: resolvedVariantName } : {}),
+          ...(hasCategory ? { category: resolvedCategory } : {}),
+          ...(hasSubCategory ? { subCategory: resolvedSubCategory } : {}),
+          ...(hasBrand ? { brand: resolvedBrand } : {}),
+          isSalesItem: true,
+          productName: catalog ? `${catalog.name}${resolvedVariantName ? ` - ${resolvedVariantName}` : ''}` : (formData.get('productName') as string) || generatedName,
           applicableTax: variantApplicableTax || 'none',
           sellingPriceTaxType: variantTaxType || 'inclusive',
           sellingPrice: Number(variantSellingPrice) || 0,
@@ -467,6 +492,7 @@ export async function GET(request: NextRequest) {
   const id = url.searchParams.get("id")
   const type = url.searchParams.get("type")
   const catalogId = url.searchParams.get("catalogId")
+  const salesItems = url.searchParams.get("salesItems")
 
   try {
     await connectToDatabase()
@@ -476,10 +502,17 @@ export async function GET(request: NextRequest) {
         masterAccountId: id
       })
 
-      // ─── Fetch variants for a specific catalog ─────────────────────────────
-      if (catalogId) {
+      // ─── Fetch variants for a specific catalog / all sales items ────────────
+      if (catalogId || salesItems) {
+        const match: Record<string, any> = catalogId
+          ? { productOf: company._id, catalogId: new (await import('mongoose')).default.Types.ObjectId(catalogId) }
+          : {
+              productOf: company._id,
+              productType: 'good',
+              $or: [{ catalogId: { $exists: true, $ne: null } }, { isSalesItem: true }],
+            }
         const variants = await Product.aggregate([
-          { $match: { productOf: company._id, catalogId: new (await import('mongoose')).default.Types.ObjectId(catalogId) } },
+          { $match: match },
           {
             $lookup: {
               from: 'batches',

@@ -33,6 +33,15 @@ const refundLogSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  reason: {
+    type: String,
+    enum: ['defective', 'wrong_item', 'damaged', 'expired', 'changed_mind', 'other'],
+    default: 'other'
+  },
+  reasonNote: {
+    type: String,
+    default: ''
+  },
   status: {
     type: String,
     enum: ['refunded', 'stored_back', 'resolved'],
