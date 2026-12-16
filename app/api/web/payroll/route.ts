@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import Companie from "@/models/Companie";
+import BankAccount from "@/models/BankAccount";
 import Cashflow from "@/models/Cashflow";
 import Coa from "@/models/Coa";
 
