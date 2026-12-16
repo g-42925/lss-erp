@@ -95,7 +95,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (String(previousVoucherId || "") !== String(voucher._id)) {
+    // Satu entri cashflow hanya boleh terkait ke satu voucher:
+    // bersihkan item di voucher sebelumnya bila berpindah voucher.
+    if (previousVoucherId && String(previousVoucherId) !== String(voucher._id)) {
       await removeItemRef(previousVoucherId);
     }
 
@@ -110,24 +112,38 @@ export async function POST(request: NextRequest) {
     }
     await cashflow.save();
 
-    // Rincian voucher diganti dengan entri cashflow yang baru dikaitkan:
-    // semua item lama dihapus agar tidak ada rincian ganda.
-    await VoucherModel.updateOne(
-      { _id: voucher._id },
-      {
-        $set: {
-          items: [
-            {
+    // Rincian voucher dapat menampung lebih dari satu entri cashflow:
+    // perbarui item entri ini bila sudah ada, jika belum tambahkan sebagai item baru
+    // tanpa menghapus item entri cashflow lain maupun item manual pada voucher.
+    const itemFilter: any = {
+      _id: voucher._id,
+      items: { $elemMatch: { refModel: "Cashflow", refId: cashflow._id } },
+    };
+    const itemUpdate: any = {
+      $set: {
+        "items.$.description": cashflow.reference || "Cashflow",
+        "items.$.customerName": cashflow.type === "in" ? cashflow.from : cashflow.to,
+        "items.$.amount": cashflow.amount,
+      },
+    };
+    const itemUpdateResult = await VoucherModel.updateOne(itemFilter, itemUpdate);
+
+    if (itemUpdateResult.matchedCount === 0) {
+      await VoucherModel.updateOne(
+        { _id: voucher._id },
+        {
+          $push: {
+            items: {
               description: cashflow.reference || "Cashflow",
               customerName: cashflow.type === "in" ? cashflow.from : cashflow.to,
               amount: cashflow.amount,
               refModel: "Cashflow",
               refId: cashflow._id,
             },
-          ],
+          } as any,
         },
-      },
-    );
+      );
+    }
 
     return NextResponse.json({
       noResult: false,

@@ -2376,7 +2376,7 @@ export default function CashflowReportPage() {
 								)}
 								{voucherPickerId && voucherPickerId !== linkedId && (
 									<p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 mb-2">
-										Semua item pada voucher terpilih akan dihapus dan diganti dengan rincian entri cashflow ini.
+										Rincian entri ini akan ditambahkan ke voucher terpilih. Satu voucher dapat memuat beberapa entri cashflow; entri ini hanya dapat terkait ke satu voucher.
 									</p>
 								)}
 								<div className="flex justify-end gap-2">
