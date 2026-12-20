@@ -9,6 +9,7 @@ interface AuthData {
   roleId: string;
   masterAccountId: string;
   pages: Record<string, string[]>;
+  featureLinks: string[];
   isSuperAdmin: boolean;
   locationId: string;
   userId: string;
@@ -39,11 +40,17 @@ const useAuth = create<Auth>()(
           masterAccountId: '',
           locationId: '',
           pages: {},
+          featureLinks: [],
           isSuperAdmin: false,
           _hasHydrated: false,
           userId: '',
           companyId: '',
           roleDetail: { page: [], permission: '' },
+        })),
+
+        setAccess: (access: { pages: Record<string, string[]>; featureLinks: string[] }) => set(() => ({
+          pages: access.pages,
+          featureLinks: access.featureLinks,
         })),
 
         setLocationId: (locationId: string) => set(() => ({ locationId })),
@@ -56,6 +63,7 @@ const useAuth = create<Auth>()(
         roleId: '',
         masterAccountId: '',
         pages: {},
+        featureLinks: [],
         isSuperAdmin: false,
         _hasHydrated: false,
         userId: '',
@@ -77,6 +85,7 @@ type Auth = AuthData & {
   _hasHydrated: boolean;
   login: (r: AuthData) => void;
   logout: () => void;
+  setAccess: (access: { pages: Record<string, string[]>; featureLinks: string[] }) => void;
   setLocationId: (locationId: string) => void;
 }
 

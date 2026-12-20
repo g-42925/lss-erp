@@ -1,4 +1,6 @@
 import { connectToDatabase } from "@/lib/mongodb";
+import { generateSalesOrderNumber } from "@/lib/salesOrder";
+import { getServiceOrderRange } from "@/lib/serviceOrder";
 import { NextRequest, NextResponse } from "next/server";
 import {
   HeadObjectCommand,
@@ -234,8 +236,9 @@ export async function POST(request: NextRequest) {
       formData.get("qty"),
       1
     );
-    const range = parseNumber(
-      formData.get("range")
+    const parsedRange = parseNumber(
+      formData.get("range"),
+      1
     );
 
     const debt = parseNumber(
@@ -263,6 +266,12 @@ export async function POST(request: NextRequest) {
     );
     const periodEnd = parseDate(
       formData.get("periodEnd")
+    );
+    const range = getServiceOrderRange(
+      contractType,
+      periodStart,
+      periodEnd,
+      parsedRange
     );
 
     const taxNumberForm =
@@ -352,7 +361,9 @@ export async function POST(request: NextRequest) {
       date: new Date(),
       productType: "service",
       salesOrderNumber:
-        `SO-${String(Date.now()).slice(-5)}`,
+        await generateSalesOrderNumber(ServiceOrder, null, "date", new Date(), {
+          productId: productId.split("/")[0],
+        }),
 
       periodStart,
       periodEnd,
@@ -383,6 +394,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (
+      contractType === "Monthly" ||
       contractType === "Full" ||
       contractType === "Trial"
     ) {
@@ -919,7 +931,12 @@ export async function PUT(
 
         taxNumber,
 
-        range,
+        range: getServiceOrderRange(
+          contractType,
+          periodStart,
+          periodEnd,
+          range
+        ),
         frequency,
 
         price,

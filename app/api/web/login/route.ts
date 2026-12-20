@@ -2,10 +2,10 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 
 import Companie from '@/models/Companie'
-import Assignment from '@/models/Assignment'
 import User from '@/models/User'
 import CryptoJS from "crypto-js";
 import { attachSessionCookie, createSessionToken } from "@/lib/auth/session";
+import { computeAccess } from "@/lib/auth/access";
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,7 +13,6 @@ export async function POST(request: NextRequest) {
     const params = await request.json()
     const password = params.password
     const pwd = CryptoJS.MD5(password)
-    const _pages: Record<string, string[]> = {}
 
     const r = await User.findOne({
       email: params.email,
@@ -32,18 +31,10 @@ export async function POST(request: NextRequest) {
       masterAccountId: r.masterAccountId
     })
 
-    if (r) {
-      if (!r.isSuperAdmin) {
-        const pages = await Assignment.find({
-          roleId: r.roleId
-        })
-
-        pages.forEach((page) => {
-          _pages[page.link] = page.permissions || ['view']
-        })
-      }
-    }
-
+    const access = await computeAccess({
+      isSuperAdmin: Boolean(r.isSuperAdmin),
+      roleId: r.roleId,
+    })
 
     if (!company) {
       return NextResponse.json({
@@ -64,7 +55,9 @@ export async function POST(request: NextRequest) {
       message: "",
       result: {
         ...r._doc,
-        pages: _pages,
+        pages: access.pages,
+        featureLinks: access.featureLinks,
+        superAdminOnlyLinks: access.superAdminOnlyLinks,
         company: company
       }
     });

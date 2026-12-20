@@ -43,21 +43,9 @@ type SalesItem = {
 }
 
 type ItemFormData = {
-  productName: string
   category: string
   subCategory: string
   brand: string
-  unit: string
-  ftb: string
-  sellingPrice: string
-  applicableTax: string
-  sellingPriceTaxType: string
-  discountType: string
-  discountValue: string
-  reorderPoint: string
-  safetyStock: string
-  isUncertainCost: boolean
-  nonPerishable: boolean
 }
 
 type VariantFormData = {
@@ -103,12 +91,7 @@ export default function SalesItemsPage() {
 
   const addItemForm = useForm<ItemFormData>({
     defaultValues: {
-      productName: "", category: "", subCategory: "", brand: "",
-      unit: "", ftb: "",
-      sellingPrice: "", applicableTax: "none", sellingPriceTaxType: "inclusive",
-      discountType: "none", discountValue: "0",
-      reorderPoint: "0", safetyStock: "0",
-      isUncertainCost: false, nonPerishable: false,
+      category: "", subCategory: "", brand: "",
     },
   })
   const addVariantForm = useForm<VariantFormData>({
@@ -126,7 +109,6 @@ export default function SalesItemsPage() {
   const getFn = useFetch<SalesItem[], any>({ url: "", method: "GET", onError: (m) => alert(m) })
   const getPredefinedUnits = useFetch<PredefinedUnit[], any>({ url: "/api/web/predefined-unit", method: "GET" })
 
-  const itemDiscountType = addItemForm.watch("discountType")
   const variantDiscountType = addVariantForm.watch("discountType")
   const editDiscountType = editVariantForm.watch("discountType")
 
@@ -176,27 +158,15 @@ export default function SalesItemsPage() {
       const fd = new FormData()
       fd.append("id", masterAccountId)
       fd.append("command", "addVariant")
-      fd.append("productName", data.productName)
       fd.append("category", data.category)
       fd.append("subCategory", data.subCategory)
       fd.append("brand", data.brand)
-      if (data.unit) fd.append("unit", data.unit)
-      if (data.ftb) fd.append("ftb", data.ftb)
-      fd.append("sellingPrice", data.sellingPrice || "0")
-      fd.append("applicableTax", data.applicableTax)
-      fd.append("sellingPriceTaxType", data.sellingPriceTaxType)
-      fd.append("discountType", data.discountType)
-      fd.append("discountValue", data.discountValue || "0")
-      fd.append("reorderPoint", data.reorderPoint || "0")
-      fd.append("safetyStock", data.safetyStock || "0")
-      fd.append("isUncertainCost", String(data.isUncertainCost))
-      fd.append("nonPerishable", String(data.nonPerishable))
 
       const res = await fetch("/api/web/products", { method: "POST", body: fd })
       const json = await res.json()
       if (json.error || json.noResult) { alert(json.message || "Gagal menambahkan item"); return }
       addItemRef.current?.close()
-      addItemForm.reset()
+      addItemForm.reset({ category: "", subCategory: "", brand: "" })
       loadItems()
     } finally {
       setItemSubmitting(false)
@@ -483,7 +453,7 @@ export default function SalesItemsPage() {
           </div>
           <button
             id="btn-add-item"
-            onClick={() => { addItemForm.reset(); addItemRef.current?.showModal() }}
+            onClick={() => { addItemForm.reset({ category: "", subCategory: "", brand: "" }); addItemRef.current?.showModal() }}
             className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl px-4 py-2.5 text-sm shadow-lg shadow-emerald-200 transition-colors flex items-center gap-2"
           >
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="2" stroke="currentColor" className="size-4">
@@ -534,6 +504,13 @@ export default function SalesItemsPage() {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-sm font-semibold text-slate-700">{fmtRp(item.sellingPrice)}</span>
+                        <span
+                          id={`stock-${item._id}`}
+                          className={`text-xs font-semibold rounded-lg px-2 py-1 ${Number(item.remain ?? 0) <= (item.reorderPoint ?? 0) ? "bg-red-50 text-red-600" : "bg-slate-50 text-slate-500"}`}
+                          title="Sisa stok"
+                        >
+                          Stok: {Number(item.remain ?? 0).toLocaleString("id-ID")}{item.unit?.symbol ? ` ${item.unit.symbol}` : ""}
+                        </span>
                         <button
                           id={`btn-edit-item-${item._id}`}
                           onClick={() => openEdit(item)}
@@ -569,6 +546,10 @@ export default function SalesItemsPage() {
                               <p className="text-[11px] text-slate-400">
                                 {fmtRp(v.sellingPrice)}
                                 {v.unit ? ` • ${v.unit.symbol}` : ""}
+                                {" • Sisa stok: "}
+                                <span className={Number(v.remain ?? 0) <= (v.reorderPoint ?? 0) ? "text-red-500 font-semibold" : "text-slate-500"}>
+                                  {Number(v.remain ?? 0).toLocaleString("id-ID")}
+                                </span>
                               </p>
                             </div>
                             <button
@@ -601,19 +582,7 @@ export default function SalesItemsPage() {
             <div className="px-6 py-5 space-y-6 overflow-y-auto">
               <section>
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Informasi Item</h3>
-                <div className="p-4 rounded-xl border border-slate-200 space-y-4">
-                  <div>
-                    <label className={lbl}>Nama Item <span className="text-red-500">*</span></label>
-                    <input
-                      id="input-item-name"
-                      {...addItemForm.register("productName", { required: "Nama item wajib diisi." })}
-                      className={inp}
-                      placeholder="Nama item"
-                    />
-                    {addItemForm.formState.errors.productName && (
-                      <p className="text-red-500 text-xs mt-1">Nama item wajib diisi.</p>
-                    )}
-                  </div>
+                <div className="p-4 rounded-xl border border-slate-200">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className={lbl}>Kategori</label>
@@ -630,8 +599,6 @@ export default function SalesItemsPage() {
                   </div>
                 </div>
               </section>
-
-              <UnitAndPriceSections form={addItemForm} inpCls={inp} selCls={sel} discountTypeValue={itemDiscountType} idPrefix="item" />
             </div>
 
             <div className="px-6 py-4 border-t border-slate-100 bg-white flex flex-col-reverse sm:flex-row gap-3 shrink-0">

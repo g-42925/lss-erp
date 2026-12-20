@@ -7,7 +7,13 @@ const CompanieSchema = new mongoose.Schema({
   logo: { type: String, required: true },
   address: { type: String, required: true },
   masterAccountId: { type: String, required: true },
-  invoiceCode: { type: String, required: true }
+  invoiceCode: { type: String, required: true },
+  payrollSource: {
+    type: String,
+    enum: ['cashflow', 'api'],
+    default: 'cashflow'
+  },
+  payrollErpId: { type: String, default: '' }
 });
 
 // Cek apakah model sudah ada (Next.js hot reload bisa bikin error)

@@ -51,6 +51,11 @@ const refundLogSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  cashflowId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Cashflow',
+    default: null
+  },
   exitedQty: {
     type: Number,
     default: 0

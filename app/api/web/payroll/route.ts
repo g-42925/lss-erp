@@ -4,6 +4,44 @@ import Companie from "@/models/Companie";
 import BankAccount from "@/models/BankAccount";
 import Cashflow from "@/models/Cashflow";
 import Coa from "@/models/Coa";
+import { ABSENSI_API_URL } from "@/lib/constants";
+
+function extractErrorMessage(text: string, fallback: string) {
+	const match = text.match(/<p>(.*?)<\/p>/i);
+	if (match?.[1]) return match[1].replace(/<[^>]+>/g, "").trim();
+	return fallback;
+}
+
+async function fetchPayrollFromApi(month: number, erpId: string) {
+	const target = `${ABSENSI_API_URL}/payroll/${month}/${encodeURIComponent(erpId)}`;
+	let lastError: unknown = null;
+
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			const res = await fetch(target, {
+				method: "GET",
+				headers: { Accept: "application/json" },
+				cache: "no-store",
+				signal: AbortSignal.timeout(15000),
+			});
+			const text = await res.text();
+			if (!res.ok) {
+				throw new Error(extractErrorMessage(text, `API absensi mengembalikan status ${res.status}`));
+			}
+			try {
+				return JSON.parse(text);
+			} catch {
+				throw new Error("API absensi mengembalikan respon tidak valid (bukan JSON)");
+			}
+		} catch (e: unknown) {
+			lastError = e;
+			const message = e instanceof Error ? e.message : "";
+			const retryable = message.includes("aborted") || message.includes("timeout") || message.includes("fetch failed") || message.includes("status 5");
+			if (attempt === 1 || !retryable) break;
+		}
+	}
+	throw lastError instanceof Error ? lastError : new Error("Gagal mengambil data payroll dari API absensi");
+}
 
 export async function GET(request: NextRequest) {
 	try {
@@ -58,6 +96,88 @@ export async function GET(request: NextRequest) {
 				},
 				{ status: 404 },
 			);
+		}
+
+		if (company.payrollSource === "api") {
+			if (!company.payrollErpId) {
+				return NextResponse.json(
+					{
+						noResult: true,
+						message: "erpId belum diatur. Simpan erpId terlebih dahulu di pengaturan payroll.",
+						result: null,
+						error: true,
+					},
+					{ status: 400 },
+				);
+			}
+
+			let payload: any;
+			try {
+				payload = await fetchPayrollFromApi(month, company.payrollErpId);
+			} catch (e: unknown) {
+				return NextResponse.json(
+					{
+						noResult: true,
+						message: e instanceof Error ? e.message : "Gagal mengambil data payroll dari API absensi",
+						result: null,
+						error: true,
+					},
+					{ status: 502 },
+				);
+			}
+
+			const rawEmployees: any[] = Array.isArray(payload?.employees) ? payload.employees : [];
+			const employees = rawEmployees.map((emp) => ({
+				pegawai_id: emp.pegawai_id,
+				company_id: emp.company_id,
+				id_pegawai: emp.id_pegawai,
+				nik: emp.nik,
+				nama_pegawai: emp.nama_pegawai,
+				nomor_pegawai: emp.nomor_pegawai,
+				email_pegawai: emp.email_pegawai,
+				jenis_kelamin: emp.jenis_kelamin,
+				foto_pegawai: emp.foto_pegawai,
+				jumlah_cuti: emp.jumlah_cuti,
+				salary: Number(emp.salary) || 0,
+				status_pegawai: emp.status_pegawai,
+				salary_config: emp.salary_config,
+				startWorkingAt: emp.startWorkingAt,
+				endWorkingAt: emp.endWorkingAt,
+				plus: Array.isArray(emp.plus) ? emp.plus : [],
+				minus: Array.isArray(emp.minus) ? emp.minus : [],
+				totalPlus: Number(emp.totalPlus) || 0,
+				totalMinus: Number(emp.totalMinus) || 0,
+				income: Number(emp.income) || 0,
+				thp: Number(emp.thp) || 0,
+			}));
+
+			const totalPlus = employees.reduce((sum, emp) => sum + emp.totalPlus, 0);
+			const totalMinus = employees.reduce((sum, emp) => sum + emp.totalMinus, 0);
+			const totalIncome = employees.reduce((sum, emp) => sum + emp.income, 0);
+			const thpGrandTotal = Number(payload?.thpGrandTotal) || employees.reduce((sum, emp) => sum + emp.thp, 0);
+
+			return NextResponse.json({
+				noResult: employees.length === 0,
+				message: "success",
+				result: {
+					source: "api",
+					transactions: [],
+					employees,
+					period: payload?.period ?? null,
+					summary: {
+						count: employees.length,
+						totalIn: totalIncome,
+						totalOut: thpGrandTotal,
+						totalInitial: 0,
+						netCashflow: totalIncome - thpGrandTotal,
+						totalPlus,
+						totalMinus,
+						thpGrandTotal,
+					},
+					filter: { month, year },
+				},
+				error: false,
+			});
 		}
 
 		const startDate = new Date(Date.UTC(year, month - 1, 1));
@@ -121,7 +241,9 @@ export async function GET(request: NextRequest) {
 			noResult: transactions.length === 0,
 			message: "success",
 			result: {
+				source: "cashflow",
 				transactions,
+				employees: [],
 				summary: {
 					count: transactions.length,
 					totalIn,

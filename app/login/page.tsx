@@ -37,6 +37,7 @@ export default function Login() {
 					companyName: result.company?.name || "",
 					masterAccountId: result.masterAccountId,
 					pages: result.pages,
+					featureLinks: result.featureLinks || [],
 					roleId: result.roleId,
 					isSuperAdmin: result.isSuperAdmin,
 					locationId: result.locationId,

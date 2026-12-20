@@ -11,8 +11,9 @@ import Companie from '@/models/Companie';
 import InboundLog from '@/models/InboundLog';
 import ExitLog from '@/models/ExitLog';
 import OutboundLog from '@/models/OutboundLog';
-import Invoice from '@/models/Invoice';
 import User from '@/models/User';
+import Cashflow from '@/models/Cashflow';
+import BankAccount from '@/models/BankAccount';
 import mongoose from "mongoose";
 
 export async function GET(request: NextRequest) {
@@ -166,6 +167,21 @@ export async function POST(request: NextRequest) {
       calculatedUnitCost = Math.round((_productAgg.doc?.stockValue || 0) / totalQty);
     }
 
+    const paymentMethod = params.paymentMethod === 'Bank' ? 'Bank' : 'Cash';
+    let bankAccountId: mongoose.Types.ObjectId | undefined;
+    if (paymentMethod === 'Bank') {
+      if (!params.bankAccountId || !mongoose.isValidObjectId(params.bankAccountId)) {
+        return NextResponse.json({ error: true, message: "Rekening bank wajib dipilih untuk refund via bank" });
+      }
+      const bankAccount = await BankAccount.findOne({ _id: params.bankAccountId, companyId: order.companyId });
+      if (!bankAccount) {
+        return NextResponse.json({ error: true, message: "Rekening bank tidak ditemukan" });
+      }
+      bankAccountId = bankAccount._id;
+    }
+
+    const refundAmount = Number(params.refundAmount);
+
     const refund = await RefundLog.create({
       companyId: order.companyId,
       salesOrderId: order._id,
@@ -185,11 +201,28 @@ export async function POST(request: NextRequest) {
       approvedByName: approver.name,
     });
 
-    // Update the invoice to decrease the outstanding balance (increase the refund credit)
-    await Invoice.findOneAndUpdate(
-      { salesOrderId: order._id },
-      { $inc: { refundCredit: params.refundAmount } }
-    );
+    // Refund happens after the invoice was issued and paid, so the invoice is left untouched.
+
+    // Record the money returned to the customer as an outgoing cashflow
+    const company = await Companie.findById(order.companyId).select('name').lean() as { name?: string } | null;
+    const customer = order.customerId
+      ? await mongoose.model('Customer').findById(order.customerId).select('name bussinessName').lean() as { name?: string; bussinessName?: string } | null
+      : null;
+    const customerName = order.customCustomer?.name || customer?.name || customer?.bussinessName || 'Customer';
+    const cashflow = await Cashflow.create({
+      companyId: order.companyId,
+      bankAccountId,
+      accountType: paymentMethod,
+      type: 'out',
+      amount: refundAmount,
+      reference: `Refund ${order.salesOrderNumber}${params.reasonNote ? ` - ${params.reasonNote}` : ''}`,
+      date: new Date(),
+      recordedBy: approver._id,
+      from: company?.name || 'Company',
+      to: customerName,
+      source: 'Refund',
+    });
+    await RefundLog.findByIdAndUpdate(refund._id, { cashflowId: cashflow._id });
 
     return NextResponse.json({
       noResult: false,

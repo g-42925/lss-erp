@@ -38,11 +38,6 @@ const invoiceSchema = new mongoose.Schema({
     min: 0
   },
 
-  refundCredit: {
-    type: Number,
-    default: 0
-  },
-
   paid: {
     type: Boolean,
     default: false,

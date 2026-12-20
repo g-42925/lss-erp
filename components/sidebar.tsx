@@ -5,6 +5,7 @@ import useAuth from "@/store/auth";
 import { clearOfflineData } from "@/lib/offline/db";
 import { useRouter, usePathname } from "next/navigation";
 import { usePermission } from "@/hooks/usePermission";
+import { useAccessSync } from "@/hooks/useAccessSync";
 import { useState, useEffect, useRef } from "react";
 
 const SidebarItem = ({ href, children }: { href: string, children: React.ReactNode }) => {
@@ -61,6 +62,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const [collapsed, setCollapsed] = useState(false)
   const drawerRef = useRef<HTMLInputElement>(null)
+  useAccessSync()
 
   useEffect(() => {
     const stored = localStorage.getItem('sidebar-collapsed')
@@ -192,6 +194,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                   <ul>
                     <SidebarItem href="/users">Users</SidebarItem>
                     <SidebarItem href="/roles">Roles</SidebarItem>
+                    <SidebarItem href="/users/features">Feature Access</SidebarItem>
                     <SidebarItem href="/products/location">Location</SidebarItem>
                   </ul>
                 </details>
@@ -243,7 +246,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             {/* Inventory */}
             <ParentMenu
               label="Inventory"
-              links={["/inventory/items", "/inventory/usage", "/batches"]}
+              links={["/inventory/items", "/inventory/usage", "/predefined", "/batches"]}
             >
               <SidebarItem href="/inventory/items">Items</SidebarItem>
               <SidebarItem href="/inventory/usage">Usage Logs</SidebarItem>
@@ -263,7 +266,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             {/* Sales */}
             <ParentMenu
               label="Sales"
-              links={["/sales/items", "/sales/goods-quotation", "/sales/order", "/sales/refund", "/sales/invoice", "/sales/quotation", "/sales/service"]}
+              links={["/sales/items", "/sales/goods-quotation", "/sales/order", "/sales/refund", "/sales/invoice", "/sales/quotation", "/sales/service", "/sales/contract"]}
             >
               <SidebarItem href="/sales/items">Items</SidebarItem>
               <SidebarItem href="/sales/service">Service</SidebarItem>

@@ -6,6 +6,7 @@ import useAuth from "@/store/auth"
 import useFetch from '@/hooks/useFetch'
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
+import { getServiceOrderRange } from "@/lib/serviceOrder"
 
 import { useRouter, useSearchParams } from 'next/navigation'
 
@@ -96,7 +97,10 @@ function XOrderContent() {
       taxNumber: "",
       productId: "",
       price: 0,
-      contractType: "Full",
+      contractType: "Monthly",
+      qty: 1,
+      periodStart: "",
+      periodEnd: "",
       range: 1,
       payTerm: payTerm,
       dueDate: 0,
@@ -107,6 +111,7 @@ function XOrderContent() {
 
   const watchHandledBy = directOrderForm.watch("handledBy")
   const watchEditHandledBy = editOrderForm.watch("handledBy")
+  const watchEditContractType = editOrderForm.watch("contractType")
   const watchEditCustomerId = editOrderForm.watch("customerId")
 
   const watchContractType = directOrderForm.watch("contractType")
@@ -538,7 +543,7 @@ function XOrderContent() {
       taxNumber: order.taxNumber || order.customCustomer?.taxNumber || "",
       productId: order.productId,
       price: order.price,
-      contractType: order.contractType,
+      contractType: order.contractType === "Full" || order.contractType === "Trial" ? "Monthly" : order.contractType,
       frequency: order.frequency,
       qty: order.qty,
       range: order.range,
@@ -568,7 +573,7 @@ function XOrderContent() {
     formData.append("contractType", data.contractType)
     formData.append("frequency", data.frequency)
     formData.append("qty", data.qty)
-    formData.append("range", data.range)
+    formData.append("range", String(getServiceOrderRange(data.contractType, data.periodStart, data.periodEnd, data.range)))
     formData.append("billed", data.billed)
     formData.append("dueDate", data.dueDate || 0)
     formData.append("periodStart", data.periodStart || "")
@@ -603,7 +608,7 @@ function XOrderContent() {
           contractType: data.contractType,
           frequency: data.frequency,
           qty: Number(data.qty),
-          range: Number(data.range),
+          range: getServiceOrderRange(data.contractType, data.periodStart, data.periodEnd, data.range),
           billed: data.billed,
           dueDate: Number(data.dueDate) || 0,
           periodStart: data.periodStart,
@@ -665,7 +670,7 @@ function XOrderContent() {
               address: q.customCustomer?.address || q.customerId?.address || "",
               productId: q.productId?._id || q.productId,
               price: selectedOpt.price || q.price || 0,
-              contractType: q.contractType || "Full",
+              contractType: q.contractType === "One Time" ? "One Time" : "Monthly",
               range: q.range || 1,
               payTerm: payTerm,
               dueDate: 0,
@@ -920,13 +925,37 @@ function XOrderContent() {
               <div className="flex flex-row items-center gap-3">
                 <label className="w-[110px] text-sm font-medium">Service Type</label>
                 <select {...directOrderForm.register("contractType")} className="select flex-1">
-                  <option value="Full">Full</option>
-                  <option value="Trial">Trial</option>
+                  <option value="Monthly">Monthly</option>
                   <option value="One Time">One Time</option>
                 </select>
               </div>
 
               <input type="hidden" {...directOrderForm.register("range")} />
+
+              {!isOneTime && (
+                <>
+                  <div className="flex flex-row items-center gap-3">
+                    <label className="w-[110px] text-sm font-medium">Quantity</label>
+                    <label className="input flex-1">
+                      <input {...directOrderForm.register("qty", { required: true, min: 1 })} type="number" min={1} placeholder="quantity" />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-row items-center gap-3">
+                    <label className="w-[110px] text-sm font-medium">Contract Start</label>
+                    <label className="input flex-1">
+                      <input {...directOrderForm.register("periodStart", { required: true })} type="date" />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-row items-center gap-3">
+                    <label className="w-[110px] text-sm font-medium">Contract End</label>
+                    <label className="input flex-1">
+                      <input {...directOrderForm.register("periodEnd", { required: true })} type="date" />
+                    </label>
+                  </div>
+                </>
+              )}
 
               {isOneTime && (
                 <div className="flex flex-row items-center gap-3">
@@ -1011,7 +1040,7 @@ function XOrderContent() {
                       : f === 'closed'
                         ? 'bg-red-800 text-white shadow'
                         : 'bg-gray-800 text-white shadow'
-                    : 'text-gray-900 hover:text-black'
+                    : 'bg-white text-gray-900 hover:bg-gray-200 hover:text-black'
                     }`}
                 >
                   {f}
@@ -1143,13 +1172,13 @@ function XOrderContent() {
                                           {
                                             s.contractType === "One Time" && s.frequency === "Once" ?
                                               (
-                                                <button disabled={activateInvoiceFn.loading || Number(s.range) === Number(s.billed)} onClick={() => submitInvoice({ salesOrderNumber: s.salesOrderNumber, missing: 0 })} className={`flex items-center gap-2 ${Number(s.range) === Number(s.billed) ? "text-gray-400 cursor-not-allowed" : "text-gray-900"}`}>
+                                                <button disabled={activateInvoiceFn.loading || Number(s.billed) >= getServiceOrderRange(s.contractType, s.periodStart, s.periodEnd, s.range)} onClick={() => submitInvoice({ salesOrderNumber: s.salesOrderNumber, missing: 0 })} className={`flex items-center gap-2 ${Number(s.billed) >= getServiceOrderRange(s.contractType, s.periodStart, s.periodEnd, s.range) ? "text-gray-400 cursor-not-allowed" : "text-gray-900"}`}>
                                                   <HugeiconsIcon icon={AddInvoiceIcon} size={18} /> Invoice
                                                 </button>
                                               )
                                               :
                                               (
-                                                <button disabled={activateInvoiceFn.loading || Number(s.range) === Number(s.billed)} onClick={() => makeInvoice(s.salesOrderNumber, s._id)} className={`flex items-center gap-2 ${Number(s.range) === Number(s.billed) ? "text-gray-400 cursor-not-allowed" : "text-gray-900"}`}>
+                                                <button disabled={activateInvoiceFn.loading || Number(s.billed) >= getServiceOrderRange(s.contractType, s.periodStart, s.periodEnd, s.range)} onClick={() => makeInvoice(s.salesOrderNumber, s._id)} className={`flex items-center gap-2 ${Number(s.billed) >= getServiceOrderRange(s.contractType, s.periodStart, s.periodEnd, s.range) ? "text-gray-400 cursor-not-allowed" : "text-gray-900"}`}>
                                                   <HugeiconsIcon icon={AddInvoiceIcon} size={18} /> Invoice
                                                 </button>
                                               )
@@ -1473,11 +1502,17 @@ function XOrderContent() {
           <div className="flex flex-row items-center gap-3">
             <label className="w-[110px] text-sm font-medium">Contract Type</label>
             <select {...editOrderForm.register("contractType")} className="select flex-1">
-              <option value="Full">Full</option>
-              <option value="Trial">Trial</option>
+              <option value="Monthly">Monthly</option>
               <option value="One Time">One Time</option>
             </select>
           </div>
+
+          {watchEditContractType !== "One Time" && (
+            <div className="flex flex-row items-center gap-3">
+              <label className="w-[110px] text-sm font-medium">Quantity</label>
+              <input {...editOrderForm.register("qty", { required: true, min: 1 })} type="number" min={1} className="input flex-1" placeholder="quantity" />
+            </div>
+          )}
 
           <div className="flex flex-row items-center gap-3">
             <label className="w-[110px] text-sm font-medium">Contract Start</label>
@@ -1494,7 +1529,6 @@ function XOrderContent() {
           </div>
 
           <input type="hidden" {...editOrderForm.register("frequency")} />
-          <input type="hidden" {...editOrderForm.register("qty")} />
           <input type="hidden" {...editOrderForm.register("range")} />
 
           <div className="flex flex-row items-center gap-3">

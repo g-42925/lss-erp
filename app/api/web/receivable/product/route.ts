@@ -177,7 +177,7 @@ export async function GET(request: NextRequest) {
                   }
                 }
               },
-              { $ifNull: ['$refundCredit', 0] }
+              0
             ]
           }
         }

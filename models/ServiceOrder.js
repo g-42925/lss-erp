@@ -7,7 +7,7 @@ const orderSchema = new mongoose.Schema({
   cardIdNumber: { type: String, default: '' },
   frequency: { type: String, enum: ['Week', 'Month', 'Once'] },
   productId: { type: mongoose.Schema.Types.ObjectId, required: true },
-  contractType: { type: String, enum: ['Full', 'Trial', 'One Time'] },
+  contractType: { type: String, enum: ['Monthly', 'One Time', 'Full', 'Trial'] },
   companyId: { type: mongoose.Schema.Types.ObjectId, required: true },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
   handledBy: { type: String, enum: ['internal', 'vendor'], default: 'internal' },

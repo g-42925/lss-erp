@@ -10,6 +10,7 @@ import {
   formatInvoicePeriod,
   generateInvoiceNumber,
 } from "@/lib/invoice";
+import { getServiceOrderRange } from "@/lib/serviceOrder";
 
 function getPphDeduction(taxes: any[] = []) {
   return taxes.reduce(
@@ -158,6 +159,22 @@ export async function PUT(request: NextRequest) {
 
     if (!company) throw new Error("Company not found");
 
+    const maxInvoices = getServiceOrderRange(
+      so.contractType,
+      so.periodStart,
+      so.periodEnd,
+      so.range
+    );
+
+    if (so.billed >= maxInvoices) {
+      return NextResponse.json({
+        noResult: true,
+        message: "Request invalid",
+        result: null,
+        error: true
+      });
+    }
+
     const existingInvoice = await Invoice.findOne({
       salesOrderId: so._id,
       invoiceType: "service",
@@ -165,14 +182,6 @@ export async function PUT(request: NextRequest) {
     });
 
     if (existingInvoice) {
-      if (so.billed >= so.range) {
-        return NextResponse.json({
-          noResult: true,
-          message: "Request invalid",
-          result: null,
-          error: true
-        });
-      }
 
       const invoiceDate = params.date
         ? new Date(params.date)

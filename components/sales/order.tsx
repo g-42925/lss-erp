@@ -63,6 +63,8 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
   const [refundApprovalCode, setRefundApprovalCode] = useState<string>("")
   const [refundReason, setRefundReason] = useState<string>("defective")
   const [refundReasonNote, setRefundReasonNote] = useState<string>("")
+  const [refundPaymentMethod, setRefundPaymentMethod] = useState<string>("Cash")
+  const [refundBankAccountId, setRefundBankAccountId] = useState<string>("")
   const [editingCart, setEditingCart] = useState<any[]>([])
   const [editingDiscountType, setEditingDiscountType] = useState("none")
   const [editingDiscountValue, setEditingDiscountValue] = useState(0)
@@ -579,6 +581,8 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
     setRefundApprovalCode("");
     setRefundReason("defective");
     setRefundReasonNote("");
+    setRefundPaymentMethod("Cash");
+    setRefundBankAccountId("");
     refundModalRef.current?.showModal();
   }
 
@@ -593,6 +597,11 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
 
     if (!refundApprovalCode) {
       alert("Approval code is required.");
+      return;
+    }
+
+    if (refundPaymentMethod === "Bank" && !refundBankAccountId) {
+      alert("Pilih rekening bank untuk pengembalian dana.");
       return;
     }
 
@@ -633,6 +642,8 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
       reason: refundReason,
       reasonNote: refundReasonNote,
       approvalCode: refundApprovalCode,
+      paymentMethod: refundPaymentMethod,
+      bankAccountId: refundPaymentMethod === "Bank" ? refundBankAccountId : undefined,
       creatorId: userId,
       creatorName: userName
     }
@@ -642,7 +653,7 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
     }
     else {
       refundFn.fn('', JSON.stringify(params), () => {
-        alert(`Refund berhasil! Kredit refund: ${refundAmount.toLocaleString('id-ID')}. Log refund telah dibuat.`);
+        alert(`Refund berhasil! Nominal refund: ${refundAmount.toLocaleString('id-ID')}. Log refund dan cashflow keluar telah dibuat.`);
 
         // Refresh refunds so next attempt will compute correctly
         const url7 = `/api/web/refund?id=${masterAccountId}`
@@ -1836,12 +1847,12 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
                                           )
                                         }
                                       </li>
-                                      <li className="hidden">
+                                      <li>
                                         <button onClick={() => openOrderCartModal(x)} className="flex items-center gap-3">
                                           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-5">
                                             <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
                                           </svg>
-                                          <span className="font-semibold text-gray-700">View Cart / Refund</span>
+                                          <span className="font-semibold text-gray-700">Refund</span>
                                         </button>
                                       </li>
                                       {x.adjustment && x.adjustment.length > 0 && (
@@ -2077,7 +2088,6 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
                 <thead>
                   <tr>
                     <th>Product Name</th>
-                    <th>Warehouse</th>
                     <th>Qty</th>
                     <th>Subtotal</th>
                     <th>Actions</th>
@@ -2105,7 +2115,6 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
                       return (
                         <tr key={idx}>
                           <td>{prodName}</td>
-                          <td>{locName}</td>
                           <td>{item.qty}</td>
                           <td>{item.subTotal}</td>
                           <td>
@@ -2113,7 +2122,7 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
                               className="bg-red-800 text-white px-3 py-1 rounded-md text-sm"
                               onClick={() => initiateRefund(selectedOrder._id, refundItem)}
                             >
-                              {refundFn.loading ? 'Refunding...' : 'Refund Log'}
+                              {refundFn.loading ? 'Refunding...' : 'Refund'}
                             </button>
                           </td>
                         </tr>
@@ -2684,6 +2693,38 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
                   <option value="other">Lainnya</option>
                 </select>
               </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-semibold text-gray-700">Metode Pengembalian Dana</label>
+                <select
+                  className="select select-bordered w-full bg-white border-gray-300 focus:border-red-500 font-medium text-gray-900"
+                  value={refundPaymentMethod}
+                  onChange={(e) => setRefundPaymentMethod(e.target.value)}
+                  required
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="Bank">Bank Transfer</option>
+                </select>
+              </div>
+
+              {refundPaymentMethod === "Bank" && (
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-semibold text-gray-700">Rekening Pengeluaran</label>
+                  <select
+                    className="select select-bordered w-full bg-white border-gray-300 focus:border-red-500 font-medium text-gray-900"
+                    value={refundBankAccountId}
+                    onChange={(e) => setRefundBankAccountId(e.target.value)}
+                    required
+                  >
+                    <option value="">Pilih rekening...</option>
+                    {(bankAccountFn.result || []).map((ba: any) => (
+                      <option key={ba._id} value={ba._id}>
+                        {ba.bankName ? `${ba.bankName} - ` : ''}{ba.accountNumber} ({ba.accountName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="flex flex-col gap-2">
                 <label className="text-sm font-semibold text-gray-700">Catatan Retur (opsional)</label>

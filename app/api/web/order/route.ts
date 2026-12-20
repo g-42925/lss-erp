@@ -14,6 +14,7 @@ import Reservation from '@/models/Reservation'
 import Deliverie from '@/models/Deliverie'
 import OutboundLog from '@/models/OutboundLog'
 import "@/models/Tax"
+import { generateSalesOrderNumber } from "@/lib/salesOrder"
 
 
 export async function POST(request: NextRequest) {
@@ -109,7 +110,6 @@ export async function POST(request: NextRequest) {
       const contractType = formData.get("contractType") as string
       const frequency = formData.get("frequency") as string
       const range = parseInt(formData.get("range") as string) || 0
-      const so = `SO-${String(Date.now()).slice(-5)}`
       const cart = JSON.parse(formData.get("cart") as string)
 
       const _cart = cart.map((item: any) => {
@@ -119,6 +119,10 @@ export async function POST(request: NextRequest) {
           subTotal: item.subTotal,
         }
       })
+      const productFilter = _cart[0]?.productId
+        ? { "cart.productId": _cart[0].productId }
+        : {}
+      const so = await generateSalesOrderNumber(Order, "service", "saleDate", new Date(), productFilter)
 
       const order = await Order.create({
         salesOrderId: Date.now(),

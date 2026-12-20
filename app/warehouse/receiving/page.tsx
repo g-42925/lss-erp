@@ -7,6 +7,7 @@ import { usePermission } from "@/hooks/usePermission"
 import Link from "next/link"
 import React, { useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
+import RefundReceiving from "@/components/warehouse/refund-receiving"
 
 type Unit = {
   _id?: string
@@ -423,6 +424,8 @@ export default function Receiving() {
 
     const body = JSON.stringify({})
 
+    if (purchaseType === "refund") return
+
     const purchaseUrl =
       `/api/web/purchases?id=${masterAccountId}&type=${purchaseType}`
 
@@ -579,13 +582,13 @@ export default function Receiving() {
         <div className="flex flex-row justify-between items-center">
           <span className="page-title">Receiving</span>
           <Link
-            href={`/warehouse/rlog?type=${purchaseType}`}
+            href={purchaseType === "refund" ? "/sales/refund" : `/warehouse/rlog?type=${purchaseType}`}
             className="btn btn-sm bg-blue-900 text-white hover:bg-blue-800 flex items-center gap-1.5 shadow-sm"
           >
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
             </svg>
-            Receiving Log
+            {purchaseType === "refund" ? "Refund Log" : "Receiving Log"}
           </Link>
         </div>
 
@@ -609,6 +612,14 @@ export default function Receiving() {
                 onClick={() => setPurchaseType("procurement")}
               >
                 Own Usage
+              </button>
+
+              <button
+                type="button"
+                className={`tab ${purchaseType === "refund" ? "tab-active bg-blue-900 text-white" : ""}`}
+                onClick={() => setPurchaseType("refund")}
+              >
+                Refund
               </button>
             </div>
 
@@ -640,7 +651,9 @@ export default function Receiving() {
           </div>
 
           {/* Purchase table */}
-          {getFn.loading ? (
+          {purchaseType === "refund" ? (
+            <RefundReceiving canProcess={canReceive} />
+          ) : getFn.loading ? (
             <div className="flex-1 flex flex-col justify-center items-center">
               <span className="loading loading-spinner loading-xl" />
             </div>

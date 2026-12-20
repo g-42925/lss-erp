@@ -12,6 +12,7 @@ import Reservation from '@/models/Reservation'
 import Warehouse from '@/models/Warehouse'
 import Purchase from '@/models/Purchase'
 import { generateInvoiceNumber } from '@/lib/invoice'
+import { generateSalesOrderNumber } from '@/lib/salesOrder'
 import mongoose from "mongoose";
 
 export async function GET(request: NextRequest) {
@@ -137,12 +138,18 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
 
-	const salesOrderNumber = `SO-${String(Date.now()).slice(-5)}`
-
 	try {
 		await connectToDatabase()
 		const now = new Date()
 		const params = await request.json()
+		const firstProductId = params.cart?.[0]?.productId
+		const salesOrderNumber = await generateSalesOrderNumber(
+			Order,
+			"good",
+			"saleDate",
+			new Date(),
+			firstProductId ? { "cart.productId": firstProductId } : {}
+		)
 		const company = await Companie.findOne({
 			masterAccountId: params.id
 		})

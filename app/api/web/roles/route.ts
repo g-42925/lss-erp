@@ -4,8 +4,11 @@ import { NextRequest, NextResponse } from "next/server";
 import Role from '@/models/Role'
 import Companie from '@/models/Companie'
 import Assignment from '@/models/Assignment'
+import { requireSuperAdmin } from '@/lib/auth/requireSuperAdmin'
 
-export async function PUT(req: Request) {
+export async function PUT(req: NextRequest) {
+	const auth = await requireSuperAdmin(req);
+	if ("response" in auth) return auth.response;
 	const body = await req.json();
 	const { _id, name, pages } = body
 
@@ -53,6 +56,8 @@ export async function PUT(req: Request) {
 }
 
 export async function DELETE(request: NextRequest) {
+	const auth = await requireSuperAdmin(request);
+	if ("response" in auth) return auth.response;
 	const url = new URL(request.url);
 	const id = url.searchParams.get("id")?.trim();
 	try {
@@ -81,6 +86,8 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+	const auth = await requireSuperAdmin(request);
+	if ("response" in auth) return auth.response;
 	const url = new URL(request.url);
 	const id = url.searchParams.get("id");
 
@@ -150,6 +157,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+	const auth = await requireSuperAdmin(request);
+	if ("response" in auth) return auth.response;
 	try {
 		await connectToDatabase()
 		const params = await request.json()
