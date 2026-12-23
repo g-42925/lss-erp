@@ -831,7 +831,11 @@ export async function GET(request: NextRequest) {
 				source:
 					(entry as any).source === "purchase_payment"
 						? "Purchase Payment"
-						: (entry as any).source === "Refund" ? "Refund" : "Manual Entry",
+						: (entry as any).source === "Refund"
+							? "Refund"
+							: (entry as any).source === "payroll_api"
+								? "Payroll"
+								: "Manual Entry",
 				type: entry.type,
 				from: entry.from,
 				to: entry.to,
@@ -1014,11 +1018,32 @@ export async function PUT(request: NextRequest) {
 			return NextResponse.json({ error: true, message: "Missing id" });
 		}
 
+		const existing = await Cashflow.findById(id).lean();
+		if (!existing) {
+			return NextResponse.json({ error: true, message: "Data cashflow tidak ditemukan" }, { status: 404 });
+		}
+
+		const isPayrollApi = (existing as any).source === "payroll_api";
+		if (isPayrollApi && rest.amount !== undefined && Number(rest.amount) !== Number((existing as any).amount)) {
+			return NextResponse.json(
+				{ error: true, message: "Nominal entri payroll dari API tidak dapat diubah" },
+				{ status: 400 },
+			);
+		}
+
 		const cashflowData = {
 			...rest,
 			...additional,
 			...(nonCashDst && { nonCashDst }),
 			coaId: coaId || null,
+			...(isPayrollApi
+				? {
+					amount: (existing as any).amount,
+					source: (existing as any).source,
+					payroll: true,
+					...(existing as any).payrollRef ? { payrollRef: (existing as any).payrollRef } : {},
+				}
+				: {}),
 		};
 
 		await Cashflow.findByIdAndUpdate(id, cashflowData);

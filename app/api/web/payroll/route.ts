@@ -4,44 +4,14 @@ import Companie from "@/models/Companie";
 import BankAccount from "@/models/BankAccount";
 import Cashflow from "@/models/Cashflow";
 import Coa from "@/models/Coa";
-import { ABSENSI_API_URL } from "@/lib/constants";
-
-function extractErrorMessage(text: string, fallback: string) {
-	const match = text.match(/<p>(.*?)<\/p>/i);
-	if (match?.[1]) return match[1].replace(/<[^>]+>/g, "").trim();
-	return fallback;
-}
-
-async function fetchPayrollFromApi(month: number, erpId: string) {
-	const target = `${ABSENSI_API_URL}/payroll/${month}/${encodeURIComponent(erpId)}`;
-	let lastError: unknown = null;
-
-	for (let attempt = 0; attempt < 2; attempt++) {
-		try {
-			const res = await fetch(target, {
-				method: "GET",
-				headers: { Accept: "application/json" },
-				cache: "no-store",
-				signal: AbortSignal.timeout(15000),
-			});
-			const text = await res.text();
-			if (!res.ok) {
-				throw new Error(extractErrorMessage(text, `API absensi mengembalikan status ${res.status}`));
-			}
-			try {
-				return JSON.parse(text);
-			} catch {
-				throw new Error("API absensi mengembalikan respon tidak valid (bukan JSON)");
-			}
-		} catch (e: unknown) {
-			lastError = e;
-			const message = e instanceof Error ? e.message : "";
-			const retryable = message.includes("aborted") || message.includes("timeout") || message.includes("fetch failed") || message.includes("status 5");
-			if (attempt === 1 || !retryable) break;
-		}
-	}
-	throw lastError instanceof Error ? lastError : new Error("Gagal mengambil data payroll dari API absensi");
-}
+import {
+	fetchPayrollFromApi,
+	normalizePayrollEmployees,
+	payrollEmployeeRef,
+	payrollPeriodPrefix,
+	payrollTotalRef,
+	sumThp,
+} from "@/lib/payroll";
 
 export async function GET(request: NextRequest) {
 	try {
@@ -126,35 +96,24 @@ export async function GET(request: NextRequest) {
 				);
 			}
 
-			const rawEmployees: any[] = Array.isArray(payload?.employees) ? payload.employees : [];
-			const employees = rawEmployees.map((emp) => ({
-				pegawai_id: emp.pegawai_id,
-				company_id: emp.company_id,
-				id_pegawai: emp.id_pegawai,
-				nik: emp.nik,
-				nama_pegawai: emp.nama_pegawai,
-				nomor_pegawai: emp.nomor_pegawai,
-				email_pegawai: emp.email_pegawai,
-				jenis_kelamin: emp.jenis_kelamin,
-				foto_pegawai: emp.foto_pegawai,
-				jumlah_cuti: emp.jumlah_cuti,
-				salary: Number(emp.salary) || 0,
-				status_pegawai: emp.status_pegawai,
-				salary_config: emp.salary_config,
-				startWorkingAt: emp.startWorkingAt,
-				endWorkingAt: emp.endWorkingAt,
-				plus: Array.isArray(emp.plus) ? emp.plus : [],
-				minus: Array.isArray(emp.minus) ? emp.minus : [],
-				totalPlus: Number(emp.totalPlus) || 0,
-				totalMinus: Number(emp.totalMinus) || 0,
-				income: Number(emp.income) || 0,
-				thp: Number(emp.thp) || 0,
-			}));
+			const employees = normalizePayrollEmployees(payload);
 
 			const totalPlus = employees.reduce((sum, emp) => sum + emp.totalPlus, 0);
 			const totalMinus = employees.reduce((sum, emp) => sum + emp.totalMinus, 0);
 			const totalIncome = employees.reduce((sum, emp) => sum + emp.income, 0);
-			const thpGrandTotal = Number(payload?.thpGrandTotal) || employees.reduce((sum, emp) => sum + emp.thp, 0);
+			const thpGrandTotal = sumThp(employees);
+
+			const prefix = payrollPeriodPrefix(month, year);
+			const recordedEntries = await Cashflow.find({
+				companyId: company._id,
+				payrollRef: { $regex: `^${prefix}:` },
+			})
+				.select("payrollRef")
+				.lean();
+			const recordedRefs = new Set(recordedEntries.map((entry: any) => entry.payrollRef));
+			const recordedEmployeeIds = employees
+				.filter((emp) => recordedRefs.has(payrollEmployeeRef(month, year, emp.pegawai_id)))
+				.map((emp) => emp.pegawai_id);
 
 			return NextResponse.json({
 				noResult: employees.length === 0,
@@ -173,6 +132,10 @@ export async function GET(request: NextRequest) {
 						totalPlus,
 						totalMinus,
 						thpGrandTotal,
+					},
+					recorded: {
+						total: recordedRefs.has(payrollTotalRef(month, year)),
+						employeeIds: recordedEmployeeIds,
 					},
 					filter: { month, year },
 				},

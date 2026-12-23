@@ -160,7 +160,8 @@ export default function CashflowReportPage() {
 		nonCashDstAccountNumber: '',
 		nonCashDstDescription: '',
 		coaId: '',
-		payroll: false
+		payroll: false,
+		source: 'Manual Entry'
 	});
 	const [editSaving, setEditSaving] = useState(false);
 	const [payrollTogglingId, setPayrollTogglingId] = useState<string | null>(null);
@@ -450,9 +451,13 @@ export default function CashflowReportPage() {
 		}
 	};
 
+	const isPayrollEntry = (t: CashflowTransaction) => t.source === 'Payroll';
+	const isManualLikeEntry = (t: CashflowTransaction) =>
+		t.source === 'Manual Entry' || t.source === 'Payroll';
+
 	// Entri yang benar-benar dokumen Cashflow (bisa dikaitkan ke voucher dari halaman ini)
 	const isCashflowEntry = (t: CashflowTransaction) =>
-		(t.source === 'Manual Entry' || t.source === 'Purchase Payment' || t.source === 'Refund')
+		(t.source === 'Manual Entry' || t.source === 'Purchase Payment' || t.source === 'Refund' || t.source === 'Payroll')
 		&& (t.type === 'in' || t.type === 'out');
 
 	const voucherOptions = (t: CashflowTransaction) => {
@@ -585,7 +590,8 @@ export default function CashflowReportPage() {
 			nonCashDstAccountNumber: t.nonCashDstAccountNumber || '',
 			nonCashDstDescription: t.nonCashDstDescription || '',
 			coaId: t.coaId || '',
-			payroll: Boolean(t.payroll)
+			payroll: Boolean(t.payroll),
+			source: t.source
 		});
 
 		setShowEditModal(true);
@@ -1161,7 +1167,7 @@ export default function CashflowReportPage() {
 
 
 													{
-														t.source === 'Manual Entry' && (t.voucherId || t.bankVoucherId) && (() => {
+														isManualLikeEntry(t) && (t.voucherId || t.bankVoucherId) && (() => {
 															const vId = t.voucherId || t.cashVoucherId || t.bankVoucherId;
 															if (!vId) return null;
 															const v = cashVouchers.find(v => v._id === vId) || bankVouchers.find(v => v._id === vId);
@@ -1174,7 +1180,7 @@ export default function CashflowReportPage() {
 														})()
 													}
 
-													{t.source === 'Manual Entry' && t.coa && (
+													{isManualLikeEntry(t) && t.coa && (
 														<span className="block text-[10px] text-indigo-500 font-medium mt-0.5">
 															COA: {t.coa.accountCode} - {t.coa.accountName}
 														</span>
@@ -1250,7 +1256,7 @@ export default function CashflowReportPage() {
 																</svg>
 															</button>
 														)}
-														{t.source === 'Manual Entry' && (
+														{isManualLikeEntry(t) && (
 															<div className="dropdown dropdown-left z-50">
 																<div tabIndex={0} role="button" className="btn btn-sm btn-ghost btn-circle" title="Opsi">
 																	<svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400 hover:text-slate-600 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1303,24 +1309,26 @@ export default function CashflowReportPage() {
 																			Edit Entri
 																		</button>
 																	</li>
-																	<li>
-																		<button
-																			type="button"
-																			disabled={payrollTogglingId === t._id}
-																			onClick={() => togglePayroll(t)}
-																			className={`text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2 disabled:opacity-50 ${t.payroll
-																				? 'text-slate-600 hover:bg-slate-100 hover:text-slate-700'
-																				: 'text-sky-700 hover:bg-sky-50 hover:text-sky-800'
-																				}`}
-																		>
-																			<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-																				<path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-																			</svg>
-																			{payrollTogglingId === t._id
-																				? 'Menyimpan...'
-																				: t.payroll ? 'Hapus Tanda Payroll' : 'Tandai Payroll'}
-																		</button>
-																	</li>
+																	{!isPayrollEntry(t) && (
+																		<li>
+																			<button
+																				type="button"
+																				disabled={payrollTogglingId === t._id}
+																				onClick={() => togglePayroll(t)}
+																				className={`text-xs font-semibold rounded-lg flex items-center gap-2 px-3 py-2 disabled:opacity-50 ${t.payroll
+																					? 'text-slate-600 hover:bg-slate-100 hover:text-slate-700'
+																					: 'text-sky-700 hover:bg-sky-50 hover:text-sky-800'
+																					}`}
+																			>
+																				<svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+																					<path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+																				</svg>
+																				{payrollTogglingId === t._id
+																					? 'Menyimpan...'
+																					: t.payroll ? 'Hapus Tanda Payroll' : 'Tandai Payroll'}
+																			</button>
+																		</li>
+																	)}
 																	<li>
 																		<button
 																			type="button"
@@ -1358,7 +1366,7 @@ export default function CashflowReportPage() {
 												<path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
 											</svg>
 										</span>
-										<h2 className="text-sm font-bold text-slate-800">Edit Entri Manual</h2>
+										<h2 className="text-sm font-bold text-slate-800">{editData.source === 'Payroll' ? 'Edit Entri Payroll' : 'Edit Entri Manual'}</h2>
 									</div>
 									<button
 										type="button"
@@ -1468,10 +1476,17 @@ export default function CashflowReportPage() {
 												allowedDecimalSeparators={[",", "."]}
 												allowNegative={false}
 												value={editData.amount}
-												onValueChange={(values) => setEditData({ ...editData, amount: values.value })}
-												className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold focus:outline-amber-400 bg-slate-50"
+												readOnly={editData.source === 'Payroll'}
+												onValueChange={(values) => {
+													if (editData.source === 'Payroll') return;
+													setEditData({ ...editData, amount: values.value });
+												}}
+												className={`w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold focus:outline-amber-400 bg-slate-50 ${editData.source === 'Payroll' ? 'cursor-not-allowed text-slate-500' : ''}`}
 												placeholder="Nominal"
 											/>
+											{editData.source === 'Payroll' && (
+												<p className="mt-1 text-[10px] text-slate-400">Nominal mengikuti data payroll API dan tidak dapat diubah.</p>
+											)}
 										</div>
 
 										{/* Tanggal + Jam side by side */}
@@ -1573,9 +1588,10 @@ export default function CashflowReportPage() {
 										<label className="flex items-center gap-2 cursor-pointer select-none">
 											<input
 												type="checkbox"
-												checked={editData.payroll}
+												checked={editData.source === 'Payroll' ? true : editData.payroll}
+												disabled={editData.source === 'Payroll'}
 												onChange={(e) => setEditData({ ...editData, payroll: e.target.checked })}
-												className="h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-2 focus:ring-amber-400/40"
+												className="h-4 w-4 rounded border-slate-300 text-amber-500 focus:ring-2 focus:ring-amber-400/40 disabled:opacity-60"
 											/>
 											<span className="text-xs font-medium text-slate-600">Pembayaran Gaji (Payroll)</span>
 										</label>

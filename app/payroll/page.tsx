@@ -1,7 +1,7 @@
 "use client"
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useAuth from "@/store/auth";
 
 interface PayrollTransaction {
@@ -31,8 +31,8 @@ interface PayrollEmployee {
   email_pegawai: string | null;
   salary: number;
   status_pegawai: string | null;
-  plus: { name?: string; nominal?: number; amount?: number; [key: string]: any }[];
-  minus: { name?: string; nominal?: number; amount?: number; [key: string]: any }[];
+  plus: { name?: string; nominal?: number; amount?: number;[key: string]: any }[];
+  minus: { name?: string; nominal?: number; amount?: number;[key: string]: any }[];
   totalPlus: number;
   totalMinus: number;
   income: number;
@@ -59,9 +59,36 @@ interface PayrollResponse {
     employees?: PayrollEmployee[];
     period?: string | null;
     summary: PayrollSummary;
+    recorded?: { total: boolean; employeeIds: number[] };
     filter: { month: number; year: number };
   } | null;
   error: boolean;
+}
+
+interface BankAccountOption {
+  _id: string;
+  bank: string;
+  accountNumber?: string;
+  accountName?: string;
+}
+
+interface CoaOption {
+  _id: string;
+  accountCode: string;
+  accountName: string;
+  category?: string;
+}
+
+function todayLocalDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function currentLocalTime() {
+  return new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 }
 
 const MONTHS = [
@@ -137,6 +164,62 @@ export default function PayrollPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [employees, setEmployees] = useState<PayrollEmployee[]>([]);
   const [period, setPeriod] = useState<string | null>(null);
+  const [recorded, setRecorded] = useState<{ total: boolean; employeeIds: number[] }>({ total: false, employeeIds: [] });
+  const [showRecordModal, setShowRecordModal] = useState(false);
+  const [banks, setBanks] = useState<BankAccountOption[]>([]);
+  const [coas, setCoas] = useState<CoaOption[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [submittingRecord, setSubmittingRecord] = useState(false);
+  const [recordError, setRecordError] = useState("");
+  const [recordMode, setRecordMode] = useState<"total" | "employee">("total");
+  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<number[]>([]);
+  const [recordDate, setRecordDate] = useState(todayLocalDate());
+  const [recordTime, setRecordTime] = useState(currentLocalTime());
+  const [recordAccountType, setRecordAccountType] = useState<"Cash" | "Bank">("Cash");
+  const [recordBankAccountId, setRecordBankAccountId] = useState("");
+  const [nonCashAccountNumber, setNonCashAccountNumber] = useState("");
+  const [nonCashDescription, setNonCashDescription] = useState("");
+  const [recordCoaId, setRecordCoaId] = useState("");
+  const [recordReference, setRecordReference] = useState("");
+  const recordDialogRef = useRef<HTMLDivElement>(null);
+  const submittingRecordRef = useRef(false);
+  submittingRecordRef.current = submittingRecord;
+
+  useEffect(() => {
+    if (!showRecordModal) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const node = recordDialogRef.current;
+    const focusables = () =>
+      Array.from(
+        node?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        ) || [],
+      ).filter((el) => el.offsetParent !== null);
+    focusables()[0]?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (!submittingRecordRef.current) setShowRecordModal(false);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const list = focusables();
+      if (list.length === 0) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      previous?.focus?.();
+    };
+  }, [showRecordModal]);
 
   useEffect(() => {
     if (!hasHydrated || !masterAccountId) return;
@@ -180,7 +263,6 @@ export default function PayrollPage() {
       setActiveSource(json.result.source);
       setErpId(json.result.erpId || "");
       setSavedErpId(json.result.erpId || "");
-      setSettingsMessage("Pengaturan tersimpan");
       setReloadKey((k) => k + 1);
     } catch (e: any) {
       setSettingsError(e?.message || "Gagal menyimpan pengaturan payroll");
@@ -213,6 +295,7 @@ export default function PayrollPage() {
         setPeriod(json.result.period ?? null);
         setActiveSource(json.result.source || "cashflow");
         setSummary(json.result.summary);
+        setRecorded(json.result.recorded || { total: false, employeeIds: [] });
       })
       .catch((e: any) => {
         if (e?.name === "AbortError") return;
@@ -220,6 +303,7 @@ export default function PayrollPage() {
         setEmployees([]);
         setPeriod(null);
         setSummary({ count: 0, totalIn: 0, totalOut: 0, totalInitial: 0, netCashflow: 0 });
+        setRecorded({ total: false, employeeIds: [] });
         setError(e?.message || "Gagal memuat data payroll");
       })
       .finally(() => {
@@ -246,6 +330,104 @@ export default function PayrollPage() {
         .some((value) => String(value || "").toLowerCase().includes(q)),
     );
   }, [employees, search]);
+
+  const recordedEmployeeSet = useMemo(() => new Set(recorded.employeeIds.map((id) => Number(id))), [recorded]);
+  const unrecordedEmployees = useMemo(
+    () => employees.filter((emp) => !recordedEmployeeSet.has(Number(emp.pegawai_id))),
+    [employees, recordedEmployeeSet],
+  );
+  const hasAnyRecorded = recorded.total || recorded.employeeIds.length > 0;
+  const selectedEmployees = useMemo(
+    () => employees.filter((emp) => selectedEmployeeIds.includes(Number(emp.pegawai_id))),
+    [employees, selectedEmployeeIds],
+  );
+  const recordTargetEmployees = recordMode === "total" ? unrecordedEmployees : selectedEmployees;
+  const recordTotalAmount = useMemo(
+    () => recordTargetEmployees.reduce((sum, emp) => sum + (Number(emp.thp) || 0), 0),
+    [recordTargetEmployees],
+  );
+  const canOpenRecord = !recorded.total && unrecordedEmployees.length > 0;
+
+  async function openRecordModal() {
+    setRecordError("");
+    setRecordMode(recorded.employeeIds.length > 0 ? "employee" : "total");
+    setSelectedEmployeeIds(unrecordedEmployees.map((emp) => Number(emp.pegawai_id)));
+    setRecordDate(todayLocalDate());
+    setRecordTime(currentLocalTime());
+    setRecordAccountType("Cash");
+    setRecordBankAccountId("");
+    setNonCashAccountNumber("");
+    setNonCashDescription("");
+    setRecordCoaId("");
+    setRecordReference("");
+    setShowRecordModal(true);
+    if (!masterAccountId) return;
+    setOptionsLoading(true);
+    try {
+      const [bankRes, coaRes] = await Promise.all([
+        fetch(`/api/web/bank-accounts?id=${encodeURIComponent(masterAccountId)}`).then((r) => r.json()),
+        fetch(`/api/web/finance/accounting/coa?id=${encodeURIComponent(masterAccountId)}`).then((r) => r.json()),
+      ]);
+      setBanks(Array.isArray(bankRes?.result) ? bankRes.result : []);
+      setCoas(Array.isArray(coaRes?.result) ? coaRes.result : []);
+    } catch {
+      setRecordError("Gagal memuat daftar rekening/COA");
+    } finally {
+      setOptionsLoading(false);
+    }
+  }
+
+  function toggleEmployee(id: number) {
+    setSelectedEmployeeIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  async function submitRecord() {
+    if (!masterAccountId) return;
+    if (recordMode === "total" && hasAnyRecorded) {
+      setRecordError("Sebagian data payroll periode ini sudah tercatat; gunakan mode per pegawai untuk sisanya");
+      return;
+    }
+    if (recordMode === "employee" && selectedEmployeeIds.length === 0) {
+      setRecordError("Pilih minimal satu pegawai");
+      return;
+    }
+    if (recordAccountType === "Bank" && !recordBankAccountId) {
+      setRecordError("Pilih rekening bank");
+      return;
+    }
+    setSubmittingRecord(true);
+    setRecordError("");
+    try {
+      const res = await fetch("/api/web/payroll/record", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          masterAccountId,
+          month: Number(selectedMonth),
+          year: Number(selectedYear),
+          mode: recordMode,
+          employeeIds: recordMode === "employee" ? selectedEmployeeIds : undefined,
+          date: recordDate,
+          time: recordTime,
+          accountType: recordAccountType,
+          bankAccountId: recordAccountType === "Bank" ? recordBankAccountId : undefined,
+          nonCashDst: recordAccountType === "Bank" && (nonCashAccountNumber.trim() || nonCashDescription.trim())
+            ? { accountNumber: nonCashAccountNumber.trim(), description: nonCashDescription.trim() }
+            : undefined,
+          coaId: recordCoaId || undefined,
+          reference: recordReference.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.error) throw new Error(json.message || "Gagal mencatat payroll ke cashflow");
+      setShowRecordModal(false);
+      setReloadKey((k) => k + 1);
+    } catch (e: any) {
+      setRecordError(e?.message || "Gagal mencatat payroll ke cashflow");
+    } finally {
+      setSubmittingRecord(false);
+    }
+  }
 
   if (!hasHydrated) return null;
 
@@ -301,12 +483,6 @@ export default function PayrollPage() {
             {settingsMessage && <span className="text-xs text-green-700">{settingsMessage}</span>}
             {settingsError && <span className="text-xs text-red-600">{settingsError}</span>}
           </div>
-          {source === "api" && savedErpId && (
-            <p className="text-xs text-gray-500">
-              ERP ID tersimpan: <span className="font-medium text-gray-700">{savedErpId}</span>
-              {erpId.trim() !== savedErpId && " (belum disimpan)"}
-            </p>
-          )}
         </div>
 
         <div className="p-5 flex flex-col sm:flex-row gap-3 border-b border-gray-100">
@@ -349,6 +525,17 @@ export default function PayrollPage() {
                 ? `${filteredEmployees.length} pegawai`
                 : `${filteredTransactions.length} transaksi`}
             </span>
+            {activeSource === "api" && (
+              <button
+                type="button"
+                onClick={openRecordModal}
+                disabled={!canOpenRecord || loading}
+                className="btn btn-sm btn-primary text-white"
+                title={!canOpenRecord ? "Data payroll periode ini sudah dicatat di cashflow" : undefined}
+              >
+                {!canOpenRecord ? "Sudah Dicatat di Cashflow" : "Catat ke Cashflow"}
+              </button>
+            )}
           </div>
         </div>
 
@@ -386,12 +573,13 @@ export default function PayrollPage() {
                     <th className="text-right">Minus</th>
                     <th className="text-right">Income</th>
                     <th className="text-right">THP</th>
+                    <th className="text-center">Cashflow</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredEmployees.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="text-center py-10 text-gray-400">
+                      <td colSpan={8} className="text-center py-10 text-gray-400">
                         Tidak ada data pegawai untuk periode ini.
                       </td>
                     </tr>
@@ -410,6 +598,13 @@ export default function PayrollPage() {
                       <td className="text-right text-red-700">{formatRp(emp.totalMinus)}</td>
                       <td className="text-right">{formatRp(emp.income)}</td>
                       <td className="text-right font-semibold">{formatRp(emp.thp)}</td>
+                      <td className="text-center">
+                        {recordedEmployeeSet.has(Number(emp.pegawai_id)) || recorded.total ? (
+                          <span className="badge badge-success badge-sm text-white">Tercatat</span>
+                        ) : (
+                          <span className="text-xs text-gray-400">-</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -464,6 +659,261 @@ export default function PayrollPage() {
           </div>
         )}
       </div>
+
+      {showRecordModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-3 sm:p-4">
+          <div
+            ref={recordDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="record-payroll-title"
+            className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 shrink-0">
+              <h2 id="record-payroll-title" className="font-semibold text-gray-900">Catat Payroll ke Cashflow</h2>
+              <button
+                type="button"
+                onClick={() => setShowRecordModal(false)}
+                disabled={submittingRecord}
+                className="btn btn-ghost btn-sm text-gray-500"
+                aria-label="Tutup"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-4 flex flex-col gap-4 text-sm overflow-y-auto flex-1 min-h-0">
+              <div className="text-xs text-gray-500">
+                Nominal yang dicatat adalah <span className="font-semibold text-gray-700">THP</span> dari API Absensi untuk periode {MONTHS.find((m) => m.key === selectedMonth)?.month} {selectedYear}.
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-gray-600">Mode Pencatatan</span>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className={`flex items-center gap-2 border rounded-lg px-3 py-2 cursor-pointer ${recordMode === "total" ? "border-blue-900 bg-blue-50" : "border-gray-200"} ${hasAnyRecorded ? "opacity-50 cursor-not-allowed" : ""}`}>
+                    <input
+                      type="radio"
+                      name="recordMode"
+                      checked={recordMode === "total"}
+                      disabled={hasAnyRecorded}
+                      onChange={() => setRecordMode("total")}
+                      className="radio radio-sm"
+                    />
+                    <span>Total (1 transaksi)</span>
+                  </label>
+                  <label className={`flex items-center gap-2 border rounded-lg px-3 py-2 cursor-pointer ${recordMode === "employee" ? "border-blue-900 bg-blue-50" : "border-gray-200"}`}>
+                    <input
+                      type="radio"
+                      name="recordMode"
+                      checked={recordMode === "employee"}
+                      onChange={() => setRecordMode("employee")}
+                      className="radio radio-sm"
+                    />
+                    <span>Per pegawai ({unrecordedEmployees.length} tersedia)</span>
+                  </label>
+                </div>
+              </div>
+
+              {recordMode === "employee" && (
+                <div className="border border-gray-200 rounded-lg overflow-hidden flex flex-col">
+                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-xs text-gray-600">
+                    <span>{selectedEmployeeIds.length} dari {unrecordedEmployees.length} dipilih</span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEmployeeIds(unrecordedEmployees.map((emp) => Number(emp.pegawai_id)))}
+                        disabled={unrecordedEmployees.length === 0}
+                        className="btn btn-ghost btn-xs text-blue-900"
+                      >
+                        Pilih semua
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEmployeeIds([])}
+                        disabled={selectedEmployeeIds.length === 0}
+                        className="btn btn-ghost btn-xs text-gray-600"
+                      >
+                        Kosongkan
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-56 sm:max-h-64 overflow-y-auto">
+                    {unrecordedEmployees.length === 0 ? (
+                      <p className="p-3 text-xs text-gray-500">Semua pegawai sudah tercatat di cashflow.</p>
+                    ) : (
+                      unrecordedEmployees.map((emp) => {
+                        const id = Number(emp.pegawai_id);
+                        return (
+                          <label key={id} className="flex items-center gap-2 px-3 py-1.5 border-b border-gray-100 last:border-b-0 cursor-pointer hover:bg-gray-50 min-h-9">
+                            <input
+                              type="checkbox"
+                              checked={selectedEmployeeIds.includes(id)}
+                              onChange={() => toggleEmployee(id)}
+                              className="checkbox checkbox-sm"
+                            />
+                            <span className="flex-1 text-xs text-gray-800 break-words">{emp.nama_pegawai}</span>
+                            <span className="text-xs font-medium text-gray-700 tabular-nums whitespace-nowrap">{formatRp(emp.thp)}</span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1 text-xs text-gray-600">
+                  Tanggal
+                  <input
+                    type="date"
+                    value={recordDate}
+                    onChange={(e) => setRecordDate(e.target.value)}
+                    className="input input-bordered input-sm text-black bg-white w-full"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-gray-600">
+                  Jam
+                  <input
+                    type="time"
+                    value={recordTime}
+                    onChange={(e) => setRecordTime(e.target.value)}
+                    className="input input-bordered input-sm text-black bg-white w-full"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-gray-600">Metode Pengeluaran</span>
+                <div className="flex gap-2">
+                  <label className={`flex items-center gap-2 border rounded-lg px-3 py-2 cursor-pointer ${recordAccountType === "Cash" ? "border-blue-900 bg-blue-50" : "border-gray-200"}`}>
+                    <input
+                      type="radio"
+                      name="recordAccountType"
+                      checked={recordAccountType === "Cash"}
+                      onChange={() => setRecordAccountType("Cash")}
+                      className="radio radio-sm"
+                    />
+                    <span>Cash</span>
+                  </label>
+                  <label className={`flex items-center gap-2 border rounded-lg px-3 py-2 cursor-pointer ${recordAccountType === "Bank" ? "border-blue-900 bg-blue-50" : "border-gray-200"}`}>
+                    <input
+                      type="radio"
+                      name="recordAccountType"
+                      checked={recordAccountType === "Bank"}
+                      onChange={() => setRecordAccountType("Bank")}
+                      className="radio radio-sm"
+                    />
+                    <span>Bank</span>
+                  </label>
+                </div>
+              </div>
+
+              {recordAccountType === "Bank" && (
+                <>
+                  <label className="flex flex-col gap-1 text-xs text-gray-600">
+                    Rekening Bank
+                    <select
+                      value={recordBankAccountId}
+                      onChange={(e) => setRecordBankAccountId(e.target.value)}
+                      disabled={optionsLoading}
+                      className="select select-bordered select-sm text-black bg-white w-full"
+                    >
+                      <option value="">{optionsLoading ? "Memuat..." : "Pilih rekening"}</option>
+                      {banks.map((bank) => (
+                        <option key={bank._id} value={bank._id}>
+                          {[bank.bank, bank.accountNumber, bank.accountName].filter(Boolean).join(" - ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="flex flex-col gap-1 text-xs text-gray-600">
+                      No. Rekening Tujuan (opsional)
+                      <input
+                        type="text"
+                        value={nonCashAccountNumber}
+                        onChange={(e) => setNonCashAccountNumber(e.target.value)}
+                        placeholder="Jika transfer ke rekening lain"
+                        className="input input-bordered input-sm text-black bg-white w-full"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs text-gray-600">
+                      Keterangan Tujuan (opsional)
+                      <input
+                        type="text"
+                        value={nonCashDescription}
+                        onChange={(e) => setNonCashDescription(e.target.value)}
+                        placeholder="Nama penerima / keterangan"
+                        className="input input-bordered input-sm text-black bg-white w-full"
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+
+              <label className="flex flex-col gap-1 text-xs text-gray-600">
+                COA Beban Gaji (opsional)
+                <select
+                  value={recordCoaId}
+                  onChange={(e) => setRecordCoaId(e.target.value)}
+                  disabled={optionsLoading}
+                  className="select select-bordered select-sm text-black bg-white w-full"
+                >
+                  <option value="">{optionsLoading ? "Memuat..." : "Tanpa COA"}</option>
+                  {coas.map((coa) => (
+                    <option key={coa._id} value={coa._id}>
+                      {coa.accountCode} - {coa.accountName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs text-gray-600">
+                Referensi (opsional)
+                <input
+                  type="text"
+                  value={recordReference}
+                  onChange={(e) => setRecordReference(e.target.value)}
+                  placeholder="Contoh: Gaji Desember 2026"
+                  className="input input-bordered input-sm text-black bg-white w-full"
+                />
+              </label>
+
+              <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 flex items-center justify-between">
+                <span className="text-xs text-gray-600">
+                  Total akan dicatat ({recordTargetEmployees.length} {recordMode === "total" ? "pegawai" : "pegawai dipilih"})
+                </span>
+                <span className="font-bold text-gray-900">{formatRp(recordTotalAmount)}</span>
+              </div>
+
+              {recordError && (
+                <div role="alert" className="text-xs text-red-700 whitespace-pre-line bg-red-50 border border-red-200 rounded-lg p-2">
+                  {recordError}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 px-4 py-3 border-t border-gray-100 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowRecordModal(false)}
+                disabled={submittingRecord}
+                className="btn btn-sm btn-ghost text-gray-600"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={submitRecord}
+                disabled={submittingRecord || recordTotalAmount <= 0 || (recordMode === "employee" && selectedEmployeeIds.length === 0)}
+                className="btn btn-sm btn-primary text-white"
+              >
+                {submittingRecord ? "Menyimpan..." : "Catat ke Cashflow"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

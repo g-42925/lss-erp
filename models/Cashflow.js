@@ -73,8 +73,12 @@ const cashflowSchema = new mongoose.Schema({
   },
   source: {
     type: String,
-    enum: ['manual', 'purchase_payment', 'Manual Entry', 'Refund'],
+    enum: ['manual', 'purchase_payment', 'Manual Entry', 'Refund', 'payroll_api'],
     default: 'manual',
+    required: false
+  },
+  payrollRef: {
+    type: String,
     required: false
   },
   nonCashDst: {
@@ -99,6 +103,10 @@ const cashflowSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 cashflowSchema.index({ companyId: 1, payroll: 1, date: 1 });
+cashflowSchema.index(
+  { companyId: 1, payrollRef: 1 },
+  { unique: true, partialFilterExpression: { payrollRef: { $type: 'string' } } }
+);
 
 // prevent Next.js HMR reload issues
 if (mongoose.models.Cashflow) {
