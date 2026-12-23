@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { getSession } from "@/lib/auth/session";
-import User from "@/models/User";
+import { findUserById, isSuperAdminUser } from "@/lib/auth/identity";
 
 export async function requireSuperAdmin(
   request: NextRequest
@@ -17,7 +17,7 @@ export async function requireSuperAdmin(
   }
 
   await connectToDatabase();
-  const user = await User.findById(session.uid);
+  const user = await findUserById(session.uid);
   if (!user || String(user.masterAccountId) !== String(session.masterAccountId)) {
     return {
       response: NextResponse.json(
@@ -27,7 +27,7 @@ export async function requireSuperAdmin(
     };
   }
 
-  if (!user.isSuperAdmin) {
+  if (!isSuperAdminUser(user)) {
     return {
       response: NextResponse.json(
         { noResult: true, message: "Forbidden", result: null, error: true },

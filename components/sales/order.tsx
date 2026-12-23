@@ -1362,7 +1362,7 @@ function OrderContent({ showTitle = true }: { showTitle?: boolean }) {
   return directSellMode ? (
     <>
       <div className="h-full p-6 flex flex-col gap- text-black">
-        <div className="bg-white flex-1 min-h-0 overflow-y-auto border-t-4 border-blue-900 flex flex-row relative divide-x">
+        <div className="bg-white flex-1 min-h-0 overflow-y-auto border-t-4 border-blue-900 flex flex-col lg:flex-row relative lg:divide-x">
           <div className="flex flex-col gap-3 divide-y p-3">
             <form className="flex flex-col p-6 gap-3">
               <div className="flex flex-row items-center gap-3">

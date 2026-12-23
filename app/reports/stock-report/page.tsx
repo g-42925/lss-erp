@@ -374,7 +374,7 @@ export default function StockReportPage() {
           <p className="text-xs text-slate-500 mt-1">Dicetak pada: {new Date().toLocaleString("id-ID")}</p>
         </div>
         
-        <div className="grid grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           {[
             { label: "Saldo Awal", value: fmtNum(beginningStock), color: "text-blue-800" },
             { label: "Barang Masuk", value: fmtNum(totalInbound), color: "text-teal-800" },

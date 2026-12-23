@@ -1,8 +1,8 @@
 import { connectToDatabase } from "@/lib/mongodb";
-import User from "@/models/User";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { computeAccess } from "@/lib/auth/access";
+import { findUserById, getUserRoleId, isSuperAdminUser } from "@/lib/auth/identity";
 
 export async function GET(request: NextRequest) {
   try {
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     }
 
     await connectToDatabase();
-    const user = await User.findById(session.uid);
+    const user = await findUserById(session.uid);
     if (!user || String(user.masterAccountId) !== String(session.masterAccountId)) {
       return NextResponse.json(
         { noResult: true, message: "Unauthorized", result: null, error: true },
@@ -23,15 +23,16 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const superAdmin = isSuperAdminUser(user)
     const access = await computeAccess({
-      isSuperAdmin: Boolean(user.isSuperAdmin),
-      roleId: user.roleId,
+      isSuperAdmin: superAdmin,
+      roleId: getUserRoleId(user),
     });
 
     return NextResponse.json({
       noResult: false,
       message: "",
-      result: access,
+      result: { ...access, isSuperAdmin: superAdmin },
       error: false,
     });
   } catch (error) {

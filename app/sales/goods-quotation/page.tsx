@@ -710,7 +710,7 @@ function GoodsQuotationContent() {
             </div>
 
             {/* Meta */}
-            <div className="grid grid-cols-3 gap-3 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
               <div>
                 <label className={lbl}>Berlaku Hingga</label>
                 <input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} className={inp} />

@@ -1095,7 +1095,7 @@ function XOrderContent() {
                 </div>
                 :
                 <div>
-                  <div className="w-full">
+                  <div className="w-full overflow-x-auto">
                     <table className="table text-center">
                       <thead>
                         <tr>

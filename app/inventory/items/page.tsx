@@ -341,7 +341,7 @@ export default function InvItemsPage() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-6">
           <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
             <p className="text-slate-400 text-xs font-semibold uppercase tracking-widest mb-1">
               Total Items

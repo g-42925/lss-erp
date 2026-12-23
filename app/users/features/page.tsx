@@ -24,7 +24,7 @@ interface RoleItem {
   name: string
 }
 
-const ALWAYS_SUPERADMIN = new Set(["/users", "/roles", "/users/features", "/products/location"])
+const ALWAYS_SUPERADMIN = new Set(["/users", "/roles", "/users/features", "/access", "/products/location"])
 
 function FeatureAccessPage() {
   const masterAccountId = useAuth((state) => state.masterAccountId)

@@ -387,7 +387,7 @@ export default function Customers() {
                 </fieldset>
                 <fieldset className="fieldset md:col-span-2">
                   <legend className="fieldset-legend text-black">Tax Info</legend>
-                  <div className="grid grid-cols-3 w-full gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 w-full gap-2">
                     <select className="select bg-white border border-gray-300 col-span-1" {...editCustomerForm.register("taxType")}>
                       <option value="">Select Type</option>
                       <option value="KTP">KTP</option>
@@ -459,7 +459,7 @@ export default function Customers() {
                 </fieldset>
                 <fieldset className="fieldset md:col-span-2">
                   <legend className="fieldset-legend text-black">Tax Info</legend>
-                  <div className="grid grid-cols-3 w-full gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 w-full gap-2">
                     <select className="select bg-white border border-gray-300 col-span-1" {...newCustomerForm.register("taxType")}>
                       <option value="">Select Type</option>
                       <option value="KTP">KTP</option>

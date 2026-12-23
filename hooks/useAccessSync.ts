@@ -23,6 +23,7 @@ export function useAccessSync() {
         setAccess({
           pages: json.result.pages || {},
           featureLinks: json.result.featureLinks || [],
+          isSuperAdmin: json.result.isSuperAdmin,
         })
       } catch (e) {
         console.error("Gagal menyinkronkan akses:", e)

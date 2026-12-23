@@ -183,13 +183,13 @@ export default function AddService() {
                 </select>
               </fieldset>
             </div>
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <fieldset className="fieldset flex-1 hidden">
                 <legend className="fieldset-legend">Product type</legend>
                 <input value="service" {...productForm.register("productType")} type="text" className="input w-full" placeholder="Type here" />
               </fieldset>
             </div>
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <button disabled={addProductsFn.loading} type="submit" className={`flex-1 p-3 rounded-full bg-black relative text-white w-full ${addProductsFn.loading ? 'cursor-not-allowed bg-red-900' : ''}`}>
                 {addProductsFn.loading ? 'Saving...' : 'Submit'}
               </button>

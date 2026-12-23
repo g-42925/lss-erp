@@ -256,7 +256,7 @@ export default function AvailabilityPage() {
           <p className="text-sm text-gray-600 mt-1">Gudang: {warehouseLabel}</p>
           <p className="text-xs text-gray-400 mt-0.5">Dicetak pada: {new Date().toLocaleString("id-ID")}</p>
         </div>
-        <div className="grid grid-cols-4 gap-3 mb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
           {[
             { label: "Total Item", value: filtered.length, color: "text-black" },
             { label: "Tersedia Fisik", value: totalAvailableItems.toLocaleString("id-ID"), color: "text-blue-900" },

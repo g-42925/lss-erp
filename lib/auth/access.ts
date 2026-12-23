@@ -58,7 +58,8 @@ export async function computeAccess(user: {
   }
 
   const roleId = String(user.roleId ?? "");
-  const assignments = roleId ? await Assignment.find({ roleId }) : [];
+  const validObjectId = /^[a-fA-F0-9]{24}$/.test(roleId);
+  const assignments = roleId && validObjectId ? await Assignment.find({ roleId }) : [];
   const pages: Record<string, string[]> = {};
   const permissionsByLink = new Map<string, string[]>();
 

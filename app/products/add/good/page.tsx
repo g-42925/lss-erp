@@ -362,7 +362,7 @@ export default function Add() {
                 </select>
               </fieldset>
             </div>
-            <div className="flex flex-row lg:flex-row gap-3">
+            <div className="flex flex-col lg:flex-row gap-3">
               <fieldset className="fieldset flex-1 hidden">
                 <legend className="fieldset-legend">Product type</legend>
                 <input value="good" {...productForm.register("productType")} type="text" className="input w-full" placeholder="Type here" />
@@ -384,7 +384,7 @@ export default function Add() {
               </fieldset>
             </div>
             {/* ── Stock Level Alerts (only relevant for physical goods) ── */}
-            <div className="flex flex-row gap-3 p-3 rounded-lg bg-amber-50 border border-amber-200">
+            <div className="flex flex-col sm:flex-row gap-3 p-3 rounded-lg bg-amber-50 border border-amber-200">
               <fieldset className="fieldset flex-1">
                 <legend className="fieldset-legend text-black">Reorder Point</legend>
                 <input
@@ -412,7 +412,7 @@ export default function Add() {
                 <p className="text-xs text-red-700 mt-1">🚨 Peringatan kritis saat stok ≤ nilai ini</p>
               </fieldset>
             </div>
-            <div className="flex flex-row sm:flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <button disabled={addProductsFn.loading} type="submit" className={`flex-1 p-3 rounded-full bg-black relative text-white w-full ${addProductsFn.loading ? 'cursor-not-allowed bg-red-900' : ''}`}>
                 Submit
               </button>

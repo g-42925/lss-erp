@@ -48,9 +48,10 @@ const useAuth = create<Auth>()(
           roleDetail: { page: [], permission: '' },
         })),
 
-        setAccess: (access: { pages: Record<string, string[]>; featureLinks: string[] }) => set(() => ({
+        setAccess: (access: { pages: Record<string, string[]>; featureLinks: string[]; isSuperAdmin?: boolean }) => set(() => ({
           pages: access.pages,
           featureLinks: access.featureLinks,
+          ...(typeof access.isSuperAdmin === "boolean" ? { isSuperAdmin: access.isSuperAdmin } : {}),
         })),
 
         setLocationId: (locationId: string) => set(() => ({ locationId })),
@@ -85,7 +86,7 @@ type Auth = AuthData & {
   _hasHydrated: boolean;
   login: (r: AuthData) => void;
   logout: () => void;
-  setAccess: (access: { pages: Record<string, string[]>; featureLinks: string[] }) => void;
+  setAccess: (access: { pages: Record<string, string[]>; featureLinks: string[]; isSuperAdmin?: boolean }) => void;
   setLocationId: (locationId: string) => void;
 }
 

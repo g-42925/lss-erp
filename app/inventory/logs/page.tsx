@@ -190,7 +190,7 @@ export default function InvLogsPage() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
             <p className="text-slate-400 text-xs font-semibold uppercase tracking-widest mb-1">Total Logs</p>
             <p className="text-3xl font-bold text-slate-800">{logs.length}</p>

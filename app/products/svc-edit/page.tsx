@@ -117,10 +117,10 @@ function XEditContent() {
 
   return (
     <>
-      <div className="h-full p-6 flex flex-col gap-3">
+      <div className="h-full p-3 sm:p-6 flex flex-col gap-3">
         <span className="page-title">Edit Service</span>
-        <div className="bg-white h-full border-t-4 border-blue-900 flex flex-row p-6 gap-6 divide-x">
-          <form onSubmit={productForm.handleSubmit(handleSubmit)} className="flex flex-1 flex-col gap-3 p-6">
+        <div className="bg-white h-full border-t-4 border-blue-900 flex flex-col lg:flex-row p-3 sm:p-6 gap-6 lg:divide-x">
+          <form onSubmit={productForm.handleSubmit(handleSubmit)} className="flex flex-1 flex-col gap-3 p-0 sm:p-6 min-w-0">
             {
               updateProductFn.error
                 ?
@@ -130,7 +130,7 @@ function XEditContent() {
                 :
                 <></>
             }
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <fieldset className="fieldset flex-1">
                 <legend className="fieldset-legend">Service name</legend>
                 <input {...productForm.register("productName")} type="text" className="input w-full" placeholder="Type here" />
@@ -150,7 +150,7 @@ function XEditContent() {
                 </select>
               </fieldset>
             </div>
-            <div className="flex flex-row gap-6">
+            <div className="flex flex-col sm:flex-row gap-6">
               <fieldset className="fieldset flex-1">
                 <legend className="fieldset-legend">Description</legend>
                 <textarea {...productForm.register("description")} className="textarea w-full" placeholder="Bio"></textarea>
@@ -165,7 +165,7 @@ function XEditContent() {
                 </fieldset>
               </div>
             </div>
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <fieldset className="fieldset flex-1">
                 <legend className="fieldset-legend">Applicable tax</legend>
                 <select {...productForm.register("applicableTax")} className="select w-full">
@@ -180,7 +180,7 @@ function XEditContent() {
                 </select>
               </fieldset>
             </div>
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <fieldset className="fieldset flex-1 hidden">
                 <legend className="fieldset-legend">Product type</legend>
                 <input value="service" {...productForm.register("productType")} type="text" className="input w-full" placeholder="Type here" />
@@ -190,7 +190,7 @@ function XEditContent() {
                 <input value="0" {...productForm.register("sellingPrice")} type="text" className="input w-full" placeholder="Type here" />
               </fieldset>
             </div>
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <button disabled={updateProductFn.loading} type="submit" className={`flex-1 p-3 rounded-full bg-black relative text-white w-full ${updateProductFn.loading ? 'cursor-not-allowed bg-red-900' : ''}`}>
                 Submit
               </button>

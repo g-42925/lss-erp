@@ -2,10 +2,10 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 
 import Companie from '@/models/Companie'
-import User from '@/models/User'
 import CryptoJS from "crypto-js";
 import { attachSessionCookie, createSessionToken } from "@/lib/auth/session";
 import { computeAccess } from "@/lib/auth/access";
+import { findUserForLogin, getUserRoleId, isSuperAdminUser } from "@/lib/auth/identity";
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,10 +14,7 @@ export async function POST(request: NextRequest) {
     const password = params.password
     const pwd = CryptoJS.MD5(password)
 
-    const r = await User.findOne({
-      email: params.email,
-      password: pwd.toString()
-    })
+    const r = await findUserForLogin(params.email, pwd.toString())
 
     if (!r) {
       return NextResponse.json({
@@ -31,9 +28,10 @@ export async function POST(request: NextRequest) {
       masterAccountId: r.masterAccountId
     })
 
+    const superAdmin = isSuperAdminUser(r)
     const access = await computeAccess({
-      isSuperAdmin: Boolean(r.isSuperAdmin),
-      roleId: r.roleId,
+      isSuperAdmin: superAdmin,
+      roleId: getUserRoleId(r),
     })
 
     if (!company) {
@@ -54,7 +52,8 @@ export async function POST(request: NextRequest) {
       noResult: false,
       message: "",
       result: {
-        ...r._doc,
+        ...r,
+        isSuperAdmin: superAdmin,
         pages: access.pages,
         featureLinks: access.featureLinks,
         superAdminOnlyLinks: access.superAdminOnlyLinks,

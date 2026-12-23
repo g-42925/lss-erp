@@ -717,7 +717,7 @@ export default function Receiving() {
 
           {selectedPr && (
             <>
-              <div className="grid grid-cols-3 gap-3 mb-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
 
                 <div className="bg-blue-50 p-3 rounded-lg">
                   <p className="text-xs text-gray-500">Total Items</p>
@@ -914,7 +914,7 @@ export default function Receiving() {
                 />
               </fieldset>
 
-              <div className="flex flex-row gap-3">
+              <div className="flex flex-col sm:flex-row gap-3">
                 <fieldset className="fieldset flex-1">
                   <legend className="fieldset-legend">
                     Remaining (max)

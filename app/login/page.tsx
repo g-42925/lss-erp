@@ -38,8 +38,10 @@ export default function Login() {
 					masterAccountId: result.masterAccountId,
 					pages: result.pages,
 					featureLinks: result.featureLinks || [],
-					roleId: result.roleId,
-					isSuperAdmin: result.isSuperAdmin,
+					roleId: result.roleId ?? result.role_id ?? "",
+					isSuperAdmin:
+						Boolean(result.isSuperAdmin) ||
+						String(result.role_id ?? result.roleId ?? "").trim() === "1",
 					locationId: result.locationId,
 					userId: result._id,
 					companyId: result.company?._id || "",
@@ -48,7 +50,7 @@ export default function Login() {
 				}
 			)
 
-			if (result.isSuperAdmin) {
+			if (Boolean(result.isSuperAdmin) || String(result.role_id ?? result.roleId ?? "").trim() === "1") {
 				window.location.href = '/select-location'
 			} else {
 				window.location.href = '/dashboard'
@@ -59,7 +61,7 @@ export default function Login() {
 
 
 	return (
-		<form onSubmit={(e) => submit(e)} className="min-h-screen bg-gray-900 flex flex-col gap-4 justify-center items-center p-4">
+		<form onSubmit={(e) => submit(e)} className="min-h-dvh bg-gray-900 flex flex-col gap-4 justify-center items-center p-4">
 			{loginFn.noResult || loginFn.error ? <Message message={loginFn.message} /> : <></>}
 			<div className="w-full max-w-sm md:max-w-3xl lg:max-w-4xl xl:w-2/3 md:min-h-[500px] lg:h-[600px] flex flex-col md:flex-row shadow-2xl rounded-xl md:rounded-2xl overflow-hidden">
 				<div className="text-white flex flex-col text-center p-8 lg:p-12 justify-center items-center w-full md:w-2/5 lg:w-1/2 bg-gradient-to-tr from-[#ff7664] via-[#ffb07c] to-[#ffe57a]">
@@ -84,7 +86,7 @@ export default function Login() {
 							onChange={(e) => setPassword(e.target.value)}
 						/>
 					</div>
-					<button type="submit" className="p-3 lg:p-4 mt-6 rounded-full bg-[#FF7373] hover:bg-[#ff6161] shadow-lg hover:shadow-xl text-white font-semibold transition-all w-full">
+					<button type="submit" className="p-3 lg:p-4 mt-6 rounded-full bg-[#c0392b] hover:bg-[#a93226] shadow-lg hover:shadow-xl text-white font-semibold transition-all w-full">
 						Login
 					</button>
 				</div>

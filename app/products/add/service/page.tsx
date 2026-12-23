@@ -109,8 +109,8 @@ export default function Add() {
     <>
       <div className="h-full p-3 md:p-6 flex flex-col gap-3 text-black">
         <span className="page-title">Add new service</span>
-        <div className="bg-white h-full border-t-4 border-blue-900 flex flex-row p-6 gap-6 divide-x">
-          <form onSubmit={productForm.handleSubmit(handleSubmit)} className="flex flex-1 flex-col gap-3 p-6">
+        <div className="bg-white h-full border-t-4 border-blue-900 flex flex-col lg:flex-row p-3 sm:p-6 gap-6 lg:divide-x">
+          <form onSubmit={productForm.handleSubmit(handleSubmit)} className="flex flex-1 flex-col gap-3 p-0 sm:p-6 min-w-0">
             {
               addProductsFn.error
                 ?
@@ -120,7 +120,7 @@ export default function Add() {
                 :
                 <></>
             }
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <fieldset className="fieldset flex-1">
                 <legend className="fieldset-legend">Service name</legend>
                 <input {...productForm.register("productName")} type="text" className="input w-full" placeholder="Type here" />
@@ -148,7 +148,7 @@ export default function Add() {
                 </div>
               </fieldset>
             </div>
-            <div className="flex flex-row gap-6">
+            <div className="flex flex-col sm:flex-row gap-6">
               <fieldset className="fieldset flex-1">
                 <legend className="fieldset-legend">Description</legend>
                 <textarea {...productForm.register("description")} className="textarea w-full" placeholder="Bio"></textarea>
@@ -163,7 +163,7 @@ export default function Add() {
                 </fieldset>
               </div>
             </div>
-            <div className="flex flex-row gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <fieldset className="fieldset flex-1">
                 <legend className="fieldset-legend">Applicable tax</legend>
                 <select {...productForm.register("applicableTax")} className="select w-full">
@@ -212,7 +212,7 @@ export default function Add() {
           {
             previewUrl != ''
               ?
-              <div className="w-1/4 flex flex-col justify-center items-center">
+              <div className="w-full lg:w-1/4 flex flex-col justify-center items-center">
                 <img className="rounded-md" src={previewUrl} alt="Service preview" />
               </div>
               :

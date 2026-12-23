@@ -104,8 +104,8 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   // Saat tidak collapsed: lg:drawer-open → sidebar selalu terlihat di desktop
   // Saat collapsed      : hilangkan lg:drawer-open → sidebar jadi overlay mode di desktop
   const drawerClass = collapsed
-    ? "drawer bg-gray-200 text-white print:bg-transparent print:text-black print:block h-screen"
-    : "drawer lg:drawer-open bg-gray-200 text-white print:bg-transparent print:text-black print:block h-screen"
+    ? "drawer bg-gray-200 text-white print:bg-transparent print:text-black print:block h-dvh"
+    : "drawer lg:drawer-open bg-gray-200 text-white print:bg-transparent print:text-black print:block h-dvh"
 
   return (
     <>
@@ -141,9 +141,9 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
         <input id="my-drawer-1" ref={drawerRef} type="checkbox" className="drawer-toggle" />
 
         {/* ── Konten utama ── */}
-        <div className="drawer-content flex flex-col h-screen overflow-hidden print:w-full print:h-auto">
+        <div className="drawer-content flex flex-col h-dvh overflow-hidden print:w-full print:h-auto">
           {/* Navbar mobile (hamburger) */}
-          <div className="w-full navbar bg-gray-800 text-white lg:hidden shrink-0 z-[60] print:hidden">
+          <div className="w-full navbar bg-gray-800 text-white lg:hidden shrink-0 z-[60] print:hidden pwa-safe-top pwa-safe-x">
             <div className="flex-none">
               <label htmlFor="my-drawer-1" aria-label="open sidebar" className="btn btn-square btn-ghost">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" className="inline-block w-6 h-6 stroke-current">
@@ -164,7 +164,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
         {/* ── Sidebar ── */}
         <div className="drawer-side print:hidden z-[100]">
           <label htmlFor="my-drawer-1" aria-label="close sidebar" className="drawer-overlay"></label>
-          <ul className="menu bg-gray-700 min-h-full w-80 p-0 text-white">
+          <ul className="menu bg-gray-700 min-h-full w-80 max-w-[85vw] p-0 text-white pwa-safe-top pwa-safe-bottom">
 
             {/* Header sidebar */}
             <li className="bg-gray-800 p-3 text-white flex flex-row items-center gap-2">
@@ -194,7 +194,8 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                   <ul>
                     <SidebarItem href="/users">Users</SidebarItem>
                     <SidebarItem href="/roles">Roles</SidebarItem>
-                    <SidebarItem href="/users/features">Feature Access</SidebarItem>
+                    <SidebarItem href="/users/features">Access</SidebarItem>
+                    <SidebarItem href="/access">Akses</SidebarItem>
                     <SidebarItem href="/products/location">Location</SidebarItem>
                   </ul>
                 </details>
@@ -238,9 +239,13 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             >
               <SidebarItem href="/inventory/exit">Exit</SidebarItem>
               <SidebarItem href="/warehouse/adjust">Adjust</SidebarItem>
+              <SidebarItem href="/warehouse/availability">Stock</SidebarItem>
               <SidebarItem href="/warehouse/movement">Shipping</SidebarItem>
+              <SidebarItem href="/warehouse/log">Shipping Log</SidebarItem>
               <SidebarItem href="/warehouse/new">New</SidebarItem>
               <SidebarItem href="/warehouse/receiving">Receiving</SidebarItem>
+              <SidebarItem href="/warehouse/rlog">Receiving Log</SidebarItem>
+              <SidebarItem href="/warehouse/alerts">Stock Alerts</SidebarItem>
             </ParentMenu>
 
             {/* Inventory */}
@@ -250,6 +255,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             >
               <SidebarItem href="/inventory/items">Items</SidebarItem>
               <SidebarItem href="/inventory/usage">Usage Logs</SidebarItem>
+              <SidebarItem href="/batches">Batch Management</SidebarItem>
               <SidebarItem href="/predefined">Config</SidebarItem>
 
             </ParentMenu>
@@ -293,7 +299,9 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               {/*<SidebarItem href="/finance/purchase-return">Purchase Return Approval</SidebarItem>*/}
               <SidebarItem href="/finance/debt">Debts</SidebarItem>
               {/*<SidebarItem href="/finance/receivable">Receivable</SidebarItem>*/}
-              {/*<SidebarItem href="/finance/svc-receivable">Service Receivable</SidebarItem>*/}
+              <SidebarItem href="/finance/log">Finance Log</SidebarItem>
+              <SidebarItem href="/finance/svc-log">Service Log</SidebarItem>
+              <SidebarItem href="/finance/inv-logs">Inventory Logs</SidebarItem>
               <SidebarItem href="/finance/bank-accounts">Bank Accounts</SidebarItem>
               <li>
                 <details>
@@ -308,6 +316,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                 <details>
                   <summary>Accounting</summary>
                   <ul>
+                    <SidebarItem href="/finance/accounting/journal">Journal</SidebarItem>
                     <SidebarItem href="/finance/accounting/coa">COA</SidebarItem>
                     <li className="hidden">
                       <details>
@@ -371,6 +380,10 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
               <SidebarItem href="/reports/tax">Tax Report</SidebarItem>
               <SidebarItem href="/reports/product-sell">Product Sales</SidebarItem>
               <SidebarItem href="/reports/product-purchase">Product Purchases</SidebarItem>
+              <SidebarItem href="/reports/stock-report">Stock Report</SidebarItem>
+              <SidebarItem href="/reports/remarks">Remark Report</SidebarItem>
+              <SidebarItem href="/reports/expiry">Expiry Report</SidebarItem>
+              {/*<SidebarItem href="/finance/report/sell-payment">Sell Payment</SidebarItem>*/}
               {/*<SidebarItem href="/finance/report/purchase-payment">Purchase Payment</SidebarItem>*/}
               {/*<SidebarItem href="/work-orders">Work Orders</SidebarItem>*/}
             </ParentMenu>

@@ -549,7 +549,7 @@ export default function AdjustmentsPage() {
       {/* ── Add Modal ── */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div className="flex items-center gap-3">
                 <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
@@ -679,7 +679,7 @@ export default function AdjustmentsPage() {
       {/* ── Edit Modal ── */}
       {showEditModal && selectedLog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl max-h-[90dvh] overflow-y-auto">
             <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between">
               <h2 className="font-bold text-slate-800">Edit Qty Adjust</h2>
               <button onClick={() => setShowEditModal(false)} className="text-slate-400 hover:text-slate-600">
@@ -732,7 +732,7 @@ export default function AdjustmentsPage() {
       {/* ── Store Back Modal ── */}
       {showStoreBackModal && selectedLog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
+          <div className="w-full max-w-sm rounded-2xl bg-white shadow-2xl max-h-[90dvh] overflow-y-auto">
             <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between">
               <h2 className="font-bold text-slate-800">Store Back (Retur ke Gudang)</h2>
               <button onClick={() => setShowStoreBackModal(false)} className="text-slate-400 hover:text-slate-600">

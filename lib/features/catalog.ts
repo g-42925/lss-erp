@@ -9,6 +9,7 @@ const SUPERADMIN_LINKS = new Set([
   "/users",
   "/roles",
   "/users/features",
+  "/access",
   "/products/location",
 ])
 
@@ -17,6 +18,7 @@ export const FEATURE_CATALOG: FeatureDef[] = [
   { group: "User Management", name: "Users", link: "/users", isSuperAdminOnly: true },
   { group: "User Management", name: "Roles", link: "/roles", isSuperAdminOnly: true },
   { group: "User Management", name: "Feature Access", link: "/users/features", isSuperAdminOnly: true },
+  { group: "User Management", name: "Akses", link: "/access", isSuperAdminOnly: true },
   { group: "User Management", name: "Location", link: "/products/location", isSuperAdminOnly: true },
   // Contacts
   { group: "Contacts", name: "Customers", link: "/customers" },

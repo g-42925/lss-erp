@@ -186,7 +186,7 @@ export default function FinanceInvLogsPage() {
         </div>
 
         {/* Stats cards */}
-        <div className="grid grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-2xl p-5 shadow-sm border border-amber-100 relative overflow-hidden">
             <div className="absolute right-0 top-0 bottom-0 w-1 bg-amber-400 rounded-r-2xl" />
             <p className="text-slate-400 text-xs font-semibold uppercase tracking-widest mb-1">Awaiting Approval</p>
