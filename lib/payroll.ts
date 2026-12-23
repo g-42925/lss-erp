@@ -74,23 +74,23 @@ export function normalizePayrollEmployees(payload: any): PayrollEmployee[] {
 		jenis_kelamin: emp.jenis_kelamin,
 		foto_pegawai: emp.foto_pegawai,
 		jumlah_cuti: emp.jumlah_cuti,
-		salary: Number(emp.salary) || 0,
+		salary: Math.round(Number(emp.salary) || 0),
 		status_pegawai: emp.status_pegawai,
 		salary_config: emp.salary_config,
 		startWorkingAt: emp.startWorkingAt,
 		endWorkingAt: emp.endWorkingAt,
 		plus: Array.isArray(emp.plus) ? emp.plus : [],
 		minus: Array.isArray(emp.minus) ? emp.minus : [],
-		totalPlus: Number(emp.totalPlus) || 0,
-		totalMinus: Number(emp.totalMinus) || 0,
-		income: Number(emp.income) || 0,
-		thp: Number(emp.thp) || 0,
+		totalPlus: Math.round(Number(emp.totalPlus) || 0),
+		totalMinus: Math.round(Number(emp.totalMinus) || 0),
+		income: Math.round(Number(emp.income) || 0),
+		thp: Math.round(Number(emp.thp) || 0),
 	}));
 }
 
 // Nominal yang dicatat ke cashflow selalu THP, baik per pegawai maupun total.
 export function sumThp(employees: Pick<PayrollEmployee, "thp">[]) {
-	return employees.reduce((sum, emp) => sum + (Number(emp.thp) || 0), 0);
+	return employees.reduce((sum, emp) => sum + Math.round(Number(emp.thp) || 0), 0);
 }
 
 export function payrollPeriodPrefix(month: number, year: number) {

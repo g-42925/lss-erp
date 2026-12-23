@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
 			entriesToCreate = selectedEmployees.map((emp) => ({
 				ref: payrollEmployeeRef(month, year, emp.pegawai_id),
 				label: `Payroll ${periodLabel} - ${emp.nama_pegawai}`,
-				amount: Number(emp.thp) || 0,
+				amount: Math.round(Number(emp.thp) || 0),
 			}));
 			if (entriesToCreate.some((entry) => entry.amount <= 0)) {
 				return fail("Ada pegawai terpilih dengan THP 0; batalkan pilihannya terlebih dahulu");
